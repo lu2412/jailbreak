@@ -1,4 +1,4 @@
-# 快捷跳转 v3.2
+# 快捷跳转 v3.3
 
 照 Pin 样式的小组件 URL 跳转：主 App 编辑动作（名称/URL Scheme/图标/颜色），桌面小组件图标网格点按跳转。
 
@@ -7,7 +7,7 @@
 - 默认动作：微信/支付宝/扫一扫/淘宝/抖音/小红书/设置/相机
 - 小组件小 4 个（2 列）、中 10 个（5 列）、大 20 个（5 列），图标 38pt
 - 「快捷跳转」小组件点按走 Link 转跳 pinwidget://（自定义 scheme 深链，闪浅色页一下）；v1.6 新增 iOS 27「快捷直跳」小组件：RunSystemShortcutIntent 系统直跳不闪，长按编辑小组件亲自选 App/快捷指令（系统限制，主 App 列表不能自动同步、图标显示名称）；v1.7 修 iOS 27 SDK 强制 UIScene 生命周期（v1.6 启动闪退）
-- 软件内显示版本 3.2
+- 软件内显示版本 3.3
 - 构建：GitHub Actions xcode-27 runner 跑 build-mac.sh（无 App Intents，不再生成元数据）
 
 - v1.8：后台快照改显示列表（去遮罩/空白根视图）；自定义图标改 36pt 圆角小图标+小组件预览网格（照启动器样式）；直跳小组件排第一并标注推荐，旧 URL 小组件标注会闪
@@ -32,3 +32,5 @@
 - v3.1：深学定责——官方/GitHub 实证全是单个可选 SystemShortcut?，数组无实证；改 20 逐格槽位、扩展部署目标升 27、意图与元数据只放扩展（撤 v3.0 双编）、新 kind PinWidgetDirectV31 清旧配置、旧位独立意图、promptsForUserConfiguration。装后须删旧小组件重新添加再逐格选
 
 - v3.2：恢复最开始那样——直跳（RunSystemShortcutIntent）v2.7-v3.1 四版选了应用小组件始终无内容，用户令整段删除，回到 URL 小组件五列网格（v1/v2.6 路线）：StaticConfiguration kind 回最初的 "PinWidget"（桌面/负一屏已放旧位原地变回网格，v3.1 直跳旧位 PinWidgetDirectV31 删掉重加）、PinStore.load 读 App Group 已添加动作、Link 跳 pinwidget://open?u= 主 App 转跳（闪一下浅色页）、小 4（2 列）/中 10/大 20（5 列）、扩展部署目标回 14。主 App 恢复绿色 + 添加/绿色 ✓ 移除（v2.6 添加路，预览区按 v2.8 令不恢复）、左上「编辑」拖动排序=小组件顺序；src/DirectIntent.swift 与内置图标目录删除
+
+- v3.3：学 PIN 的老式 Today 小组件（用户视频实证 iOS 16 负一屏点 PIN 图标直接进淘宝/邮箱/文件，不回 PIN）——那不是快捷指令也不是 iOS 27 直跳，是 iOS 8-17 的 Today 扩展（NCWidgetProviding，活 UIKit 视图），点按 `[extensionContext openURL:目标]` 直接跳别的 App。新增 today/TodayViewController.m + PinTodayExtension.appex（com.donk.pinwidget.today，com.apple.widget-extension），五列网格收起 10/展开 20（显示更多），数据与桌面版共用 App Group 已添加动作、自定义图标照旧，无存档默认 8 个。限制：iOS 18 起系统移除老式 Today 扩展，主力机 iOS 27 负一屏不会出现（桌面 WidgetKit 版照旧转跳闪一下）；测试机 iOS 16.5 负一屏底部「编辑」添加「快捷跳转」即直跳。不 import NotificationCenter 头（自声明 category+weak link），新 SDK 删头也能编

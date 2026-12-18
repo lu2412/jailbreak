@@ -230,7 +230,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     self.statusLabel.numberOfLines = 2;
     self.statusLabel.font = [UIFont systemFontOfSize:12];
     self.statusLabel.textColor = CNCNSecondary();
-    self.statusLabel.text = @"桌面或负一屏添加「快捷跳转」小组件，五列图标点按跳转；下方绿色 + 添加、绿色 ✓ 移除";
+    self.statusLabel.text = @"负一屏编辑添加「快捷跳转」直跳不回 App（iOS 17 以下）；桌面小组件点按转跳。下方绿色 + 添加、绿色 ✓ 移除";
     [hdr addSubview:self.statusLabel];
     self.tableView.tableHeaderView = hdr;
     [self refreshWidgetStatus];
@@ -253,13 +253,15 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         if (url && direct) t = @"✓ 「快捷跳转」已添加；直跳旧位已失效，长按删掉它";
         else if (url) t = @"✓ 小组件已添加，下方绿色 + 添加动作、绿色 ✓ 移除，左上「编辑」拖动排序";
         else if (direct) t = @"直跳旧位已失效：长按删掉，重新添加「快捷跳转」";
-        else t = @"还没添加小组件：长按桌面或负一屏 → 添加「快捷跳转」";
+        else t = @"还没添加：负一屏底部「编辑」添加「快捷跳转」直跳（iOS 17 以下），或长按桌面添加小组件";
         ws.statusLabel.text = t;
         ws.statusLabel.textColor = CNCNSecondary();
     };
     // 签后自检：appex 被签名工具丢弃时当场明示
     NSString *appex = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns/PinWidgetExtension.appex"];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:appex]) {
+    NSString *todayAppex = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns/PinTodayExtension.appex"];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:appex] ||
+        ![[NSFileManager defaultManager] fileExistsAtPath:todayAppex]) {
         self.statusLabel.text = @"小组件扩展被签名弄丢了：换签名工具重签，保留 PlugIns 里的扩展";
         self.statusLabel.textColor = CNCNSecondary();
         return;
@@ -279,7 +281,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.2 恢复最开始那样：直跳四版选了应用始终无内容，整段删除，回到 URL 小组件五列网格（主 App 添加/排序、App Group 同步、点按转跳）。桌面/负一屏旧位原地变回网格，直跳旧位删掉重加「快捷跳转」。版本 3.2";
+    return @"v3.3 学 PIN：新增老式 Today 小组件，负一屏点按直接跳别的 App 不回主 App（iOS 17 以下有效，iOS 18 起系统移除老式 Today，27 机用桌面 WidgetKit 版转跳）。动作/排序/App Group 同步与桌面版共用。版本 3.3";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
