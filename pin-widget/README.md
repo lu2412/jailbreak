@@ -1,3 +1,4 @@
+- v3.17 瘦身启动：主 App 去 Swift（删 WidgetReloader.swift），WidgetCenter 定向刷新改 dlopen WidgetKit 直调 Swift ABI 符号（small string 传 kind），只在 reload 时加载；主二进制只链 UIKit/Foundation，构建脚本校验无 libswift。状态行不再查桌面 kinds，靠同步诊断判读。
 # 快捷跳转 v3.16
 
 照 Pin 样式的小组件 URL 跳转：主 App 编辑动作（名称/URL Scheme/图标/颜色），桌面小组件图标网格点按跳转。

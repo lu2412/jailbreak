@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
-#import <QuartzCore/QuartzCore.h>
+#import <dlfcn.h>
+#include <time.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <sys/socket.h>
@@ -9,6 +10,7 @@
 #import <signal.h>
 #import "DesignTokens.h" // Corner Nook 统一 Token（DESIGN.md）
 
+static double PinNow(void){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts); return ts.tv_sec+ts.tv_nsec/1e9; }
 static NSString *const kGroup = @"group.com.donk.pinwidget";
 static NSString *const kKey = @"pin_actions_v1";
 
@@ -107,12 +109,63 @@ static NSString *CanonicalJSON(id obj) {
         options:NSJSONWritingSortedKeys error:nil];
     return d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
 }
+// v3.17 瘦身：主 App 去 Swift。WidgetCenter 是 Swift-only 类，旧版靠
+// 编入 WidgetReloader.swift 调用，代价是冷启动 dyld 要加载整套 Swift
+// 运行时（libswiftCore/Foundation/Dispatch 等 20 个库）。这版改运行时
+// 直调 WidgetKit 的 Swift ABI 符号：只在真要 reload 时 dlopen
+// WidgetKit（转跳冷启动根本不碰），主二进制只链 UIKit/Foundation。
+// 符号为公开 ABI（v3.16 二进制 undefined 表实证同名 thunk）：
+// shared getter 无参返回单例；reloadTimelines(ofKind:) 的 self 走
+// x20、String 两字走 x0/x1，"PinWidget" 是 9 字节 ASCII small string
+// （w0=前8字节小端，w1=末字节|(0xE0|count)<<56）。任一符号缺失
+// 静默放弃，靠 timeline 兜底，不闪退。
+__attribute__((naked)) static void PinCallReloadKind(void *fn, void *self_, uint64_t w0, uint64_t w1) {
+    __asm__ volatile(
+        "stp x20, x30, [sp, #-16]!\n"
+        "mov x9, x0\n"
+        "mov x20, x1\n"
+        "mov x0, x2\n"
+        "mov x1, x3\n"
+        "blr x9\n"
+        "ldp x20, x30, [sp], #16\n"
+        "ret\n");
+}
+__attribute__((naked)) static void PinCallReloadAll(void *fn, void *self_) {
+    __asm__ volatile(
+        "stp x20, x30, [sp, #-16]!\n"
+        "mov x9, x0\n"
+        "mov x20, x1\n"
+        "blr x9\n"
+        "ldp x20, x30, [sp], #16\n"
+        "ret\n");
+}
 static void PinReloadWidget(void) {
-    Class reloader = NSClassFromString(@"PinWidgetReloader");
-    if ([reloader respondsToSelector:@selector(reloadKind)])
-        [reloader performSelector:@selector(reloadKind)];
-    else if ([reloader respondsToSelector:@selector(reloadAll)])
-        [reloader performSelector:@selector(reloadAll)];
+    static void *center = NULL;
+    static void *reloadKindFn = NULL;
+    static void *reloadAllFn = NULL;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void *h = dlopen("/System/Library/Frameworks/WidgetKit.framework/WidgetKit", RTLD_LAZY);
+        if (!h) return;
+        void *(*sharedFn)(void) = (void *(*)(void))dlsym(h, "$s9WidgetKit0A6CenterC6sharedACvgZ");
+        if (!sharedFn) return;
+        center = sharedFn(); // +1 故意不放，单例常驻
+        reloadKindFn = dlsym(h, "$s9WidgetKit0A6CenterC15reloadTimelines6ofKindySS_tFTj");
+        if (!reloadKindFn)
+            reloadKindFn = dlsym(h, "$s9WidgetKit0A6CenterC15reloadTimelines6ofKindySS_tF");
+        reloadAllFn = dlsym(h, "$s9WidgetKit0A6CenterC18reloadAllTimelinesyyFTj");
+        if (!reloadAllFn)
+            reloadAllFn = dlsym(h, "$s9WidgetKit0A6CenterC18reloadAllTimelinesyyF");
+    });
+    if (!center) return;
+    if (reloadKindFn) {
+        uint64_t w0, w1;
+        memcpy(&w0, "PinWidge", 8);
+        w1 = (uint64_t)'t' | ((uint64_t)(0xE0 | 9) << 56);
+        PinCallReloadKind(reloadKindFn, center, w0, w1);
+    } else if (reloadAllFn) {
+        PinCallReloadAll(reloadAllFn, center);
+    }
 }
 static void PinKeepAliveForSync(void) {
     if (gSyncBG) { [[UIApplication sharedApplication] endBackgroundTask:gSyncBG]; gSyncBG = 0; }
@@ -375,7 +428,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         l.text = labels[i]; l.font = CNFontEyebrow(); l.textColor = CNCNSecondary();
         [self.view addSubview:l];
         UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(20,y+22,self.view.bounds.size.width-40,40)];
-        tf.text = self.action[keys[i]]; tf.backgroundColor = CNCNSurface(); tf.layer.cornerRadius = CNRadiusTile; tf.layer.cornerCurve = kCACornerCurveContinuous; tf.font = CNFontBody(); tf.textColor = CNCNText();
+        tf.text = self.action[keys[i]]; tf.backgroundColor = CNCNSurface(); tf.layer.cornerRadius = CNRadiusTile; tf.layer.cornerCurve = @"continuous"; tf.font = CNFontBody(); tf.textColor = CNCNText();
         tf.leftView = [[UIView alloc] initWithFrame:CGRectMake(0,0,10,1)]; tf.leftViewMode = UITextFieldViewModeAlways;
         tf.autocapitalizationType = UITextAutocapitalizationTypeNone; tf.autocorrectionType = UITextAutocorrectionTypeNo;
         [self.view addSubview:tf]; [fs addObject:tf];
@@ -383,7 +436,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     }
     self.fields = fs;
     self.preview = [[UIImageView alloc] initWithFrame:CGRectMake(20,y+6,56,56)];
-    self.preview.layer.cornerRadius = 16; self.preview.layer.cornerCurve = kCACornerCurveContinuous; self.preview.clipsToBounds = YES; self.preview.contentMode = UIViewContentModeScaleAspectFill;
+    self.preview.layer.cornerRadius = 16; self.preview.layer.cornerCurve = @"continuous"; self.preview.clipsToBounds = YES; self.preview.contentMode = UIViewContentModeScaleAspectFill;
     self.preview.backgroundColor = CNCNSurface();
     if (self.action[@"icon"]) self.preview.image = [UIImage imageWithData:[[NSData alloc] initWithBase64EncodedString:self.action[@"icon"] options:0]];
     [self.view addSubview:self.preview];
@@ -611,38 +664,10 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 // 查桌面小组件种类，状态行明示：v3.2 只剩 URL 小组件 kind PinWidget；
 // 还留着直跳旧位（PinWidgetDirectV31/PinWidgetDirect）已失效，提示删掉重加
 - (void)refreshWidgetStatus {
-    Class reloader = NSClassFromString(@"PinWidgetReloader");
-    if (![reloader respondsToSelector:@selector(currentKinds:)]) return;
-    __weak typeof(self) ws = self;
-    void (^cb)(NSArray *) = ^(NSArray *kinds) {
-        BOOL url = [kinds containsObject:@"PinWidget"];
-        BOOL direct = [kinds containsObject:@"PinWidgetDirectV31"] || [kinds containsObject:@"PinWidgetDirect"];
-        NSString *t;
-        if (url && direct) t = @"✓ 「快捷跳转」已添加；直跳旧位已失效，长按删掉它";
-        else if (url) t = @"✓ 小组件已添加，下方绿色 + 添加动作、绿色 ✓ 移除，左上「编辑」拖动排序";
-        else if (direct) t = @"直跳旧位已失效：长按删掉，重新添加「快捷跳转」";
-        else t = @"还没添加：负一屏底部「编辑」添加「快捷跳转」直跳（iOS 17 以下），或长按桌面添加小组件";
-        gWidgetPlaced = url ? 1 : 0;
-        // v3.15 同步诊断行：已添加数/存档时间/小组件取走数与时间，
-        // 用户报问题时一眼能对上是哪一步没跟上
-        NSInteger inW = 0;
-        for (NSDictionary *a in ws.actions) if ([a[@"inWidget"] boolValue]) inW++;
-        NSDateFormatter *df = [[NSDateFormatter alloc] init];
-        df.dateFormat = @"HH:mm:ss";
-        NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
-        double servedAt = [std doubleForKey:@"pin_last_served_at"];
-        NSString *diag = [NSString stringWithFormat:@"已添加 %ld 个 · 存档 %@ · 小组件取走 %@",
-            (long)inW,
-            gCurrentTS > 0 ? [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:gCurrentTS]] : @"-",
-            servedAt > 0 ? [NSString stringWithFormat:@"%ld 个 %@",
-                (long)[std integerForKey:@"pin_last_served_count"],
-                [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:servedAt]]] : @"未取走"];
-        ws.statusLabel.text = [NSString stringWithFormat:@"%@\n%@\n%@",
-            t, GroupAvailable() ? @"同步：App Group 已生效" : @"同步：App Group 未生效（签名去权限），走本机直连",
-            diag];
-        ws.statusLabel.textColor = CNCNSecondary();
-    };
-    // 签后自检：appex 被签名工具丢弃时当场明示
+    // v3.17 去 Swift 后不再查桌面 kinds（getCurrentConfigurations 的
+    // Result<[WidgetInfo]> 闭包 ABI 不直调）；状态行靠同步诊断判读：
+    // 小组件取走过存档即已添加并同步通。gWidgetPlaced 保持未知(-1)，
+    // reload 不被它挡（节流与内容变更判断照旧防耗预算）。
     NSString *appex = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns/PinWidgetExtension.appex"];
     NSString *todayAppex = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns/PinTodayExtension.appex"];
     if (![[NSFileManager defaultManager] fileExistsAtPath:appex] ||
@@ -651,7 +676,25 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         self.statusLabel.textColor = CNCNSecondary();
         return;
     }
-    [reloader performSelector:@selector(currentKinds:) withObject:cb];
+    NSInteger inW = 0;
+    for (NSDictionary *a in self.actions) if ([a[@"inWidget"] boolValue]) inW++;
+    NSDateFormatter *df = [[NSDateFormatter alloc] init];
+    df.dateFormat = @"HH:mm:ss";
+    NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
+    double servedAt = [std doubleForKey:@"pin_last_served_at"];
+    NSString *t = servedAt > 0
+        ? @"\u2713 小组件已同步，下方绿色 + 添加动作、绿色 \u2713 移除，左上「编辑」拖动排序"
+        : @"长按桌面添加「快捷跳转」小组件，或负一屏编辑添加（iOS 17 以下直跳）";
+    NSString *diag = [NSString stringWithFormat:@"已添加 %ld 个 · 存档 %@ · 小组件取走 %@",
+        (long)inW,
+        gCurrentTS > 0 ? [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:gCurrentTS]] : @"-",
+        servedAt > 0 ? [NSString stringWithFormat:@"%ld 个 %@",
+            (long)[std integerForKey:@"pin_last_served_count"],
+            [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:servedAt]]] : @"未取走"];
+    self.statusLabel.text = [NSString stringWithFormat:@"%@\n%@\n%@",
+        t, GroupAvailable() ? @"同步：App Group 已生效" : @"同步：App Group 未生效（签名去权限），走本机直连",
+        diag];
+    self.statusLabel.textColor = CNCNSecondary();
 }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
@@ -666,7 +709,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.16：转跳再快——冷启动拿到目标立刻跳，不建窗口/空根视图，窗口推迟到确认非转跳才建；热启动不盖层直接跳；URL 解析走快路。动画由系统定、改不了，只能靠启动快让它不显眼。版本 3.16";
+    return @"v3.17：瘦身启动——主 App 去 Swift，冷启动不再加载整套 Swift 运行时，刷新小组件改运行时直调。版本 3.17";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -822,7 +865,7 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 }
 - (void)handleJumpURL:(NSURL *)url {
     // v3.16 快路：去重/解析不分配 NSDate/NSURLComponents，拿到目标立刻跳
-    NSTimeInterval now = CACurrentMediaTime();
+    NSTimeInterval now = PinNow();
     NSString *key = url.absoluteString;
     if ([self.lastJumpKey isEqualToString:key] && now - self.lastJumpAt < 1) return;
     self.lastJumpKey = key;
@@ -851,7 +894,7 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 }
 - (void)handleDidBecomeActive {
     // pending 超过 3 秒说明是上次转跳的残留（手动打开 App），丢掉不乱跳
-    if (self.pendingURL && CACurrentMediaTime() - self.pendingAt > 3) {
+    if (self.pendingURL && PinNow() - self.pendingAt > 3) {
         self.pendingURL = nil;
         [self buildUI];
         PinSyncForeground();

@@ -6,14 +6,18 @@ xcodebuild -version
 echo "SDK: $SDK"
 rm -rf Payload
 mkdir -p Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex Payload/PinWidget.app/PlugIns/PinTodayExtension.appex Payload/PinWidget.app/PlugIns/PinDirectExtension.appex
-# 主 App：ObjC main.m + Swift helper（WidgetCenter 是 Swift-only，
-# reloadAllTimelines/查桌面小组件种类必须经 Swift，v1.9 修实时刷新）
+# 主 App：纯 ObjC（v3.17 去 Swift 瘦身启动）。WidgetCenter 刷新改
+# main.m 里 dlopen WidgetKit 直调 Swift ABI 符号，只在 reload 时加载；
+# 主二进制只链 UIKit/Foundation，冷启动不加载 Swift 运行时。
 xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc -O2 \
-  -c src/main.m -o /tmp/pinwidget-main.o
-xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -parse-as-library \
-  src/WidgetReloader.swift /tmp/pinwidget-main.o -o Payload/PinWidget.app/PinWidget \
-  -framework UIKit -framework Foundation -framework WidgetKit -framework QuartzCore \
-  -Xlinker -rpath -Xlinker /usr/lib/swift
+  -Wl,-dead_strip \
+  src/main.m -o Payload/PinWidget.app/PinWidget \
+  -framework UIKit -framework Foundation
+echo "main binary libs:"; otool -L Payload/PinWidget.app/PinWidget
+if otool -L Payload/PinWidget.app/PinWidget | grep -q libswift; then
+  echo "主二进制仍链 Swift，构建失败"; exit 1
+fi
+ls -l Payload/PinWidget.app/PinWidget
 # v3.2 恢复 URL 小组件：扩展部署目标回 14，无 App Intents，
 # 不再生成 Metadata.appintents（直跳整段删除）
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
