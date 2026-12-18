@@ -1,5 +1,6 @@
 import WidgetKit
 import SwiftUI
+import AppIntents
 
 struct Entry: TimelineEntry {
     let date: Date
@@ -105,7 +106,6 @@ extension Color {
     }
 }
 
-@main
 struct PinWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "PinWidget", provider: Provider()) { (entry: Entry) in
@@ -114,5 +114,132 @@ struct PinWidget: Widget {
         .configurationDisplayName("快捷跳转")
         .description("点图标按 URL 跳转 App")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+// v1.6：iOS 27 新 API RunSystemShortcutIntent，同类（Launcher Quick Widget /
+// Plain Launcher）不闪直跳就是它。SystemShortcut 不能程序构造：用户长按
+// 小组件「编辑小组件」亲自选 App/快捷指令，系统直跳不经过主 App。
+// 原 URL 小组件保留给自定义 scheme 深链和低版本。
+@available(iOS 27.0, *)
+struct DirectWidgetConfigurationIntent: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource { "快捷直跳" }
+    static var description: IntentDescription {
+        IntentDescription("点图标直接打开 App，不闪主 App（iOS 27）")
+    }
+    @Parameter(title: "应用和快捷指令", default: [])
+    var shortcuts: [SystemShortcut]
+    init() {}
+}
+
+@available(iOS 27.0, *)
+struct DirectEntry: TimelineEntry {
+    let date: Date
+    let configuration: DirectWidgetConfigurationIntent
+}
+
+@available(iOS 27.0, *)
+struct DirectProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> DirectEntry {
+        DirectEntry(date: Date(), configuration: DirectWidgetConfigurationIntent())
+    }
+    func snapshot(for configuration: DirectWidgetConfigurationIntent, in context: Context) async -> DirectEntry {
+        DirectEntry(date: Date(), configuration: configuration)
+    }
+    func timeline(for configuration: DirectWidgetConfigurationIntent, in context: Context) async -> Timeline<DirectEntry> {
+        Timeline(entries: [DirectEntry(date: Date(), configuration: configuration)], policy: .never)
+    }
+}
+
+@available(iOS 27.0, *)
+struct DirectCellView: View {
+    let shortcut: SystemShortcut
+    let color: String
+    var body: some View {
+        VStack(spacing: 3) {
+            Text(shortcut.displayRepresentation.title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(Color.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.3)
+                .padding(.horizontal, 2)
+                .frame(width: 38, height: 38)
+                .background(Color(hex: color))
+                .cornerRadius(11)
+            Text(shortcut.displayRepresentation.title)
+                .font(.system(size: 10)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+@available(iOS 27.0, *)
+struct DirectWidgetView: View {
+    @Environment(\.widgetFamily) var family: WidgetFamily
+    let entry: DirectEntry
+    static let palette: [String] = ["07C160", "1677FF", "FF5000", "FE2C55", "8E8E93", "5856D6", "FF9500", "00A6A6"]
+    var body: some View {
+        let cols: Int = family == .systemSmall ? 2 : 5
+        let limit: Int = family == .systemSmall ? 4 : (family == .systemMedium ? 10 : 20)
+        let items: [SystemShortcut] = Array(entry.configuration.shortcuts.prefix(limit))
+        let rows: [[(offset: Int, element: SystemShortcut)]] =
+            stride(from: 0, to: items.count, by: cols).map {
+                Array(items.enumerated())[$0..<min($0 + cols, items.count)]
+            }
+        let content = Group {
+            if items.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "bolt.fill").font(.system(size: 20))
+                    Text("长按编辑小组件，添加应用").font(.system(size: 11))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 12) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { pair in
+                        HStack(spacing: 12) {
+                            ForEach(pair.element, id: \.offset) { item in
+                                Button(intent: RunSystemShortcutIntent(shortcut: item.element)) {
+                                    DirectCellView(shortcut: item.element,
+                                                   color: Self.palette[item.offset % Self.palette.count])
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if pair.element.count < cols {
+                                ForEach(0..<(cols - pair.element.count), id: \.self) { _ in
+                                    Color.clear.frame(maxWidth: .infinity)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 8)
+        content.containerBackground(.fill.tertiary, for: .widget)
+    }
+}
+
+@available(iOS 27.0, *)
+struct DirectWidget: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "PinWidgetDirect",
+                               intent: DirectWidgetConfigurationIntent.self,
+                               provider: DirectProvider()) { entry in
+            DirectWidgetView(entry: entry)
+        }
+        .configurationDisplayName("快捷直跳")
+        .description("iOS 27 直跳不闪：长按编辑小组件选 App/快捷指令")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+@main
+struct PinWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        PinWidget()
+        if #available(iOS 27.0, *) {
+            DirectWidget()
+        }
     }
 }

@@ -151,7 +151,7 @@ static UIColor *HexColor(NSString *hex) {
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
     NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效（签名工具去掉了），小组件只能显示默认动作，编辑不会同步。换带 App Group 的证书签可解决。\n";
-    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。版本 1.5"];
+    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。iOS 27 直跳不闪：添加「快捷直跳」小组件，长按编辑选应用。版本 1.6"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
