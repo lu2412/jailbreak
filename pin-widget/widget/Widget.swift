@@ -40,12 +40,17 @@ struct CellView: View {
     let a: PinAction
     var body: some View {
         VStack(spacing: 3) {
-            Image(systemName: a.symbol)
-                .font(.system(size: 16))
-                .foregroundColor(Color.white)
-                .frame(width: 38, height: 38)
-                .background(Color(hex: a.color))
-                .cornerRadius(11)
+            if let b64 = a.icon, let d = Data(base64Encoded: b64), let ui = UIImage(data: d) {
+                Image(uiImage: ui).resizable().scaledToFill()
+                    .frame(width: 38, height: 38).cornerRadius(11).clipped()
+            } else {
+                Image(systemName: a.symbol)
+                    .font(.system(size: 16))
+                    .foregroundColor(Color.white)
+                    .frame(width: 38, height: 38)
+                    .background(Color(hex: a.color))
+                    .cornerRadius(11)
+            }
             Text(a.name).font(.system(size: 10)).lineLimit(1)
         }
         .frame(maxWidth: .infinity)

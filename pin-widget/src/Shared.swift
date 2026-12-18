@@ -6,6 +6,7 @@ struct PinAction: Codable, Identifiable, Equatable {
     var url: String
     var symbol: String
     var color: String
+    var icon: String? = nil
 }
 
 enum PinStore {

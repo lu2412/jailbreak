@@ -44,6 +44,76 @@ static UIColor *HexColor(NSString *hex) {
     return [UIColor colorWithRed:((v>>16)&0xff)/255.0 green:((v>>8)&0xff)/255.0 blue:(v&0xff)/255.0 alpha:1];
 }
 
+@interface EditVC : UIViewController <UIImagePickerControllerDelegate, UINavigationControllerDelegate>
+@property (nonatomic, strong) NSMutableDictionary *action;
+@property (nonatomic, strong) NSArray *fields;
+@property (nonatomic, strong) UIImageView *preview;
+@property (nonatomic, copy) void (^onSave)(NSDictionary *);
+@end
+@implementation EditVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor colorWithRed:0.96 green:0.97 blue:0.99 alpha:1];
+    self.title = self.action[@"name"] ? @"编辑动作" : @"添加动作";
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"保存" style:UIBarButtonItemStyleDone target:self action:@selector(save)];
+    NSArray *labels = @[@"名称（小组件图标下显示的名字）",@"URL（点按跳转地址，如 weixin://）",@"图标（SF Symbol 名，选了自定义图片则优先用图片）",@"颜色（图标底色，十六进制，如 07C160）"];
+    NSArray *keys = @[@"name",@"url",@"symbol",@"color"];
+    NSMutableArray *fs = [NSMutableArray array];
+    CGFloat y = 110;
+    for (NSUInteger i = 0; i < labels.count; i++) {
+        UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(20,y,self.view.bounds.size.width-40,20)];
+        l.text = labels[i]; l.font = [UIFont systemFontOfSize:13]; l.textColor = UIColor.grayColor;
+        [self.view addSubview:l];
+        UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(20,y+22,self.view.bounds.size.width-40,40)];
+        tf.text = self.action[keys[i]]; tf.backgroundColor = UIColor.whiteColor; tf.layer.cornerRadius = 10;
+        tf.leftView = [[UIView alloc] initWithFrame:CGRectMake(0,0,10,1)]; tf.leftViewMode = UITextFieldViewModeAlways;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeNone; tf.autocorrectionType = UITextAutocorrectionTypeNo;
+        [self.view addSubview:tf]; [fs addObject:tf];
+        y += 74;
+    }
+    self.fields = fs;
+    self.preview = [[UIImageView alloc] initWithFrame:CGRectMake(20,y+6,56,56)];
+    self.preview.layer.cornerRadius = 14; self.preview.clipsToBounds = YES; self.preview.contentMode = UIViewContentModeScaleAspectFill;
+    self.preview.backgroundColor = UIColor.whiteColor;
+    if (self.action[@"icon"]) self.preview.image = [UIImage imageWithData:[[NSData alloc] initWithBase64EncodedString:self.action[@"icon"] options:0]];
+    [self.view addSubview:self.preview];
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    b.frame = CGRectMake(90,y+16,220,36);
+    [b setTitle:@"从相册选自定义图标" forState:UIControlStateNormal];
+    [b addTarget:self action:@selector(pick) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:b];
+    UILabel *note = [[UILabel alloc] initWithFrame:CGRectMake(20,y+72,self.view.bounds.size.width-40,40)];
+    note.numberOfLines = 0; note.font = [UIFont systemFontOfSize:12]; note.textColor = UIColor.grayColor;
+    note.text = @"自定义图标经 App Group 同步到小组件；App Group 未生效时小组件显示默认动作，自定义图标不会同步。";
+    [self.view addSubview:note];
+}
+- (void)pick {
+    UIImagePickerController *pc = [[UIImagePickerController alloc] init];
+    pc.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
+    pc.delegate = self;
+    [self presentViewController:pc animated:YES completion:nil];
+}
+- (void)imagePickerController:(UIImagePickerController *)pc didFinishPickingMediaWithInfo:(NSDictionary *)info {
+    UIImage *img = info[UIImagePickerControllerOriginalImage];
+    [pc dismissViewControllerAnimated:YES completion:nil];
+    if (!img) return;
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(120,120), NO, 1);
+    [img drawInRect:CGRectMake(0,0,120,120)];
+    UIImage *small = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    self.preview.image = small;
+    self.action[@"icon"] = [UIImageJPEGRepresentation(small, 0.85) base64EncodedStringWithOptions:0];
+}
+- (void)imagePickerControllerDidCancel:(UIImagePickerController *)pc { [pc dismissViewControllerAnimated:YES completion:nil]; }
+- (void)save {
+    NSArray *keys = @[@"name",@"url",@"symbol",@"color"];
+    for (NSUInteger i = 0; i < keys.count; i++) self.action[keys[i]] = [self.fields[i] text] ?: @"";
+    if (![self.action[@"name"] length] || ![self.action[@"url"] length]) return;
+    if (self.onSave) self.onSave(self.action);
+    [self.navigationController popViewControllerAnimated:YES];
+}
+@end
+
 @interface ListVC : UITableViewController
 @property (nonatomic, strong) NSMutableArray *actions;
 @end
@@ -92,7 +162,7 @@ static UIColor *HexColor(NSString *hex) {
     NSDictionary *a = self.actions[ip.row];
     c.textLabel.text = a[@"name"];
     c.detailTextLabel.text = a[@"url"];
-    c.imageView.image = [UIImage systemImageNamed:a[@"symbol"] ?: @"app.fill"];
+    c.imageView.image = a[@"icon"] ? [UIImage imageWithData:[[NSData alloc] initWithBase64EncodedString:a[@"icon"] options:0]] : [UIImage systemImageNamed:a[@"symbol"] ?: @"app.fill"];
     c.imageView.tintColor = HexColor(a[@"color"]);
     c.accessoryType = UITableViewCellAccessoryDetailButton;
     return c;
@@ -127,29 +197,17 @@ static UIColor *HexColor(NSString *hex) {
 }
 - (void)add { [self editIndex:-1]; }
 - (void)editIndex:(NSInteger)idx {
-    NSDictionary *old = idx >= 0 ? self.actions[idx] : @{@"name":@"",@"url":@"",@"symbol":@"app.fill",@"color":@"007AFF"};
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:idx>=0?@"编辑动作":@"添加动作" message:@"图标填 SF Symbol 名，颜色填十六进制" preferredStyle:UIAlertControllerStyleAlert];
-    NSArray *fields = @[@"名称",@"URL Scheme，如 weixin://",@"图标，如 message.fill",@"颜色，如 07C160"];
-    NSArray *keys = @[@"name",@"url",@"symbol",@"color"];
-    for (NSUInteger i = 0; i < fields.count; i++) {
-        [ac addTextFieldWithConfigurationHandler:^(UITextField *tf) {
-            tf.placeholder = fields[i]; tf.text = old[keys[i]];
-            tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
-            tf.autocorrectionType = UITextAutocorrectionTypeNo;
-        }];
-    }
+    EditVC *vc = [[EditVC alloc] init];
+    vc.action = idx >= 0 ? [self.actions[idx] mutableCopy] : [@{@"name":@"",@"url":@"",@"symbol":@"app.fill",@"color":@"007AFF"} mutableCopy];
     __weak typeof(self) ws = self;
-    [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [ac addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-        NSMutableDictionary *a = [NSMutableDictionary dictionary];
-        a[@"id"] = old[@"id"] ?: [NSUUID UUID].UUIDString;
-        for (NSUInteger i = 0; i < keys.count; i++) a[keys[i]] = ac.textFields[i].text ?: @"";
-        if (![a[@"name"] length] || ![a[@"url"] length]) return;
-        if (idx >= 0) ws.actions[idx] = a; else [ws.actions addObject:a];
+    vc.onSave = ^(NSDictionary *a) {
+        NSMutableDictionary *m = [a mutableCopy];
+        if (!m[@"id"]) m[@"id"] = [NSUUID UUID].UUIDString;
+        if (idx >= 0) ws.actions[idx] = m; else [ws.actions addObject:m];
         SaveActions(ws.actions);
         [ws.tableView reloadData];
-    }]];
-    [self presentViewController:ac animated:YES completion:nil];
+    };
+    [self.navigationController pushViewController:vc animated:YES];
 }
 @end
 
