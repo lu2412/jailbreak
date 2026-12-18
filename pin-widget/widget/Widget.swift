@@ -81,9 +81,19 @@ struct PinWidgetView: View {
         let rows: [[PinAction]] = stride(from: 0, to: items.count, by: cols).map {
             Array(items[$0..<min($0 + cols, items.count)])
         }
-        let content = VStack(spacing: 12) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { pair in
-                RowView(items: pair.element, cols: cols)
+        let content = Group {
+            if items.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "plus.circle").font(.system(size: 20))
+                    Text("打开 App，点 + 添加到小组件").font(.system(size: 11))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 12) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { pair in
+                        RowView(items: pair.element, cols: cols)
+                    }
+                }
             }
         }
         .padding(.horizontal, 6)

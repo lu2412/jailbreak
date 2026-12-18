@@ -7,6 +7,8 @@ struct PinAction: Codable, Identifiable, Equatable {
     var symbol: String
     var color: String
     var icon: String? = nil
+    // v1.9：是否已添加到小组件（预览上方）。旧数据无此字段=nil=已添加，兼容
+    var inWidget: Bool? = nil
 }
 
 enum PinStore {
@@ -31,14 +33,15 @@ enum PinStore {
         PinAction(name: "相机", url: "camera://", symbol: "camera.fill", color: "007AFF"),
     ]
 
+    // 只返回已添加到小组件的（顺序即预览顺序）；全被移除时返回空，不回退默认
     static func load() -> [PinAction] {
         if let d = groupDefaults?.data(forKey: key),
            let list = try? JSONDecoder().decode([PinAction].self, from: d), !list.isEmpty {
-            return list
+            return list.filter { $0.inWidget != false }
         }
         if let d = UserDefaults.standard.data(forKey: key),
            let list = try? JSONDecoder().decode([PinAction].self, from: d), !list.isEmpty {
-            return list
+            return list.filter { $0.inWidget != false }
         }
         return defaults
     }

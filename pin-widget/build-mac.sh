@@ -10,9 +10,14 @@ case "$SDK" in
 esac
 rm -rf Payload
 mkdir -p Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex
+# 主 App：ObjC main.m + Swift helper（WidgetCenter 是 Swift-only，
+# reloadAllTimelines/查桌面小组件种类必须经 Swift，v1.9 修实时刷新）
 xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc -O2 \
-  src/main.m -o Payload/PinWidget.app/PinWidget \
-  -framework UIKit -framework Foundation -framework WidgetKit -framework QuartzCore
+  -c src/main.m -o /tmp/pinwidget-main.o
+xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -parse-as-library \
+  src/WidgetReloader.swift /tmp/pinwidget-main.o -o Payload/PinWidget.app/PinWidget \
+  -framework UIKit -framework Foundation -framework WidgetKit -framework QuartzCore \
+  -Xlinker -rpath -Xlinker /usr/lib/swift
 CONST_DIR=$(mktemp -d /tmp/pinwidget-const.XXXXXX)
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
