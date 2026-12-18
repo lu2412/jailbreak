@@ -150,7 +150,7 @@ struct PinWidgetView: View {
             if list.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "bolt.fill").font(.system(size: 28)).foregroundColor(CN.accent)
-                    Text("打开「快捷跳转」添加动作").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
+                    Text("暂无动作").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -189,7 +189,7 @@ struct PinWidget: Widget {
             PinWidgetView(entry: entry)
         }
         .configurationDisplayName("快捷跳转")
-        .description("五列图标网格，点按跳转 App（在主 App 里添加/排序）")
+        .description("五列图标")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

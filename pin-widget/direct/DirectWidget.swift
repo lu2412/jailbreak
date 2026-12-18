@@ -25,7 +25,7 @@ import WidgetKit
 @available(iOS 27.0, *)
 struct DirectWidgetConfigurationIntent: AppIntent, WidgetConfigurationIntent {
     static var title: LocalizedStringResource { "快捷直跳" }
-    static var description: IntentDescription { "点按直达所选应用，不回主 App" }
+    static var description: IntentDescription { "直达所选应用" }
 
     @Parameter(title: "应用")
     var shortcut: SystemShortcut?
@@ -78,7 +78,7 @@ struct DirectWidgetView: View {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 34, weight: .bold))
                     .foregroundColor(.orange)
-                Text("长按编辑选择应用")
+                Text("长按选应用")
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
                     .lineLimit(1)
             }
@@ -99,7 +99,7 @@ struct DirectWidget: Widget {
             DirectWidgetView(entry: entry)
         }
         .configurationDisplayName("快捷直跳")
-        .description("长按编辑选淘宝等应用，点按直达不回主 App（iOS 27）")
+        .description("直达所选应用")
         .supportedFamilies([.systemSmall, .systemMedium])
         .promptsForUserConfiguration()
     }

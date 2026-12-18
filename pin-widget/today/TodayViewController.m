@@ -168,7 +168,7 @@ static UIColor *PinHexColor(NSString *hex) {
     NSInteger n = [self visibleCount];
     if (n == 0) {
         UILabel *l = [[UILabel alloc] init];
-        l.text = @"打开「快捷跳转」添加动作";
+        l.text = @"暂无动作";
         l.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
         l.textColor = UIColor.labelColor;
         l.textAlignment = NSTextAlignmentCenter;

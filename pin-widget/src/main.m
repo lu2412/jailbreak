@@ -447,7 +447,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     self.title = self.action[@"name"] ? @"编辑动作" : @"添加动作";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"保存" style:UIBarButtonItemStyleDone target:self action:@selector(save)];
     self.navigationItem.rightBarButtonItem.tintColor = CNCNAccent();
-    NSArray *labels = @[@"名称（小组件图标下显示的名字）",@"URL（点按跳转地址，如 weixin://）",@"图标（SF Symbol 名，选了自定义图片则优先用图片）",@"颜色（图标底色，十六进制，如 07C160）"];
+    NSArray *labels = @[@"名称",@"URL",@"图标",@"颜色"];
     NSArray *keys = @[@"name",@"url",@"symbol",@"color"];
     NSMutableArray *fs = [NSMutableArray array];
     CGFloat y = 110;
@@ -456,7 +456,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         l.text = labels[i]; l.font = CNFontEyebrow(); l.textColor = CNCNSecondary();
         [self.view addSubview:l];
         UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(20,y+22,self.view.bounds.size.width-40,40)];
-        tf.text = self.action[keys[i]]; tf.backgroundColor = CNCNSurface(); tf.layer.cornerRadius = CNRadiusTile; tf.layer.cornerCurve = @"continuous"; tf.font = CNFontBody(); tf.textColor = CNCNText();
+        tf.text = self.action[keys[i]]; tf.placeholder = @[@"微信",@"weixin://",@"message.fill",@"07C160"][i]; tf.backgroundColor = CNCNSurface(); tf.layer.cornerRadius = CNRadiusTile; tf.layer.cornerCurve = @"continuous"; tf.font = CNFontBody(); tf.textColor = CNCNText();
         tf.leftView = [[UIView alloc] initWithFrame:CGRectMake(0,0,10,1)]; tf.leftViewMode = UITextFieldViewModeAlways;
         tf.autocapitalizationType = UITextAutocapitalizationTypeNone; tf.autocorrectionType = UITextAutocorrectionTypeNo;
         [self.view addSubview:tf]; [fs addObject:tf];
@@ -471,25 +471,24 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     b.frame = CGRectMake(90,y,240,32);
     b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    [b setTitle:@"从相册选自定义图标" forState:UIControlStateNormal];
+    [b setTitle:@"相册图标" forState:UIControlStateNormal];
     [b addTarget:self action:@selector(pick) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:b];
     // v3.15：从 App Store 按名称取图标（iTunes Search API）
     UIButton *ab = [UIButton buttonWithType:UIButtonTypeSystem];
     ab.frame = CGRectMake(90,y+32,240,32);
     ab.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    [ab setTitle:@"从 App Store 取图标" forState:UIControlStateNormal];
+    [ab setTitle:@"App Store 图标" forState:UIControlStateNormal];
     [ab addTarget:self action:@selector(fetchAppStoreIcon) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:ab];
     UIButton *cb = [UIButton buttonWithType:UIButtonTypeSystem];
     cb.frame = CGRectMake(90,y+64,240,32);
     cb.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    [cb setTitle:@"清除自定义图标" forState:UIControlStateNormal];
+    [cb setTitle:@"清除图标" forState:UIControlStateNormal];
     [cb addTarget:self action:@selector(clearIcon) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:cb];
-    UILabel *note = [[UILabel alloc] initWithFrame:CGRectMake(20,y+104,self.view.bounds.size.width-40,40)];
-    note.numberOfLines = 0; note.font = CNFontMeta(); note.textColor = CNCNSecondary();
-    note.text = @"按上方名称搜 App Store，选一个取它的图标；取到后点右上「保存」才同步到小组件。";
+    UILabel *note = [[UILabel alloc] initWithFrame:CGRectMake(20,y+100,self.view.bounds.size.width-40,20)];
+    note.numberOfLines = 1; note.font = CNFontMeta(); note.textColor = CNCNSecondary();
     [self.view addSubview:note];
     self.iconNote = note;
 }
@@ -514,7 +513,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 - (void)clearIcon {
     [self.action removeObjectForKey:@"icon"];
     self.preview.image = nil;
-    self.iconNote.text = @"已清除自定义图标，点右上「保存」后小组件显示符号图标。";
+    self.iconNote.text = @"已清除，保存生效";
 }
 - (void)iconAlert:(NSString *)msg {
     UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"取图标失败" message:msg preferredStyle:UIAlertControllerStyleAlert];
@@ -522,19 +521,19 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [self presentViewController:ac animated:YES completion:nil];
 }
 - (void)applyIconImage:(UIImage *)img name:(NSString *)name {
-    if (!img) { [self iconAlert:@"图标下载失败，换个名称再试"]; return; }
+    if (!img) { [self iconAlert:@"下载失败"]; return; }
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(120,120), NO, 1);
     [img drawInRect:CGRectMake(0,0,120,120)];
     UIImage *small = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     self.preview.image = small;
     self.action[@"icon"] = [UIImageJPEGRepresentation(small, 0.85) base64EncodedStringWithOptions:0];
-    self.iconNote.text = [NSString stringWithFormat:@"已取到「%@」的图标，点右上「保存」同步到小组件。", name ?: @""];
+    self.iconNote.text = @"已取到，保存生效";
 }
 - (void)downloadIcon:(NSString *)urlStr name:(NSString *)name {
     NSURL *u = [NSURL URLWithString:urlStr ?: @""];
-    if (!u) { [self iconAlert:@"这个结果没有图标地址"]; return; }
-    self.iconNote.text = @"正在下载图标…";
+    if (!u) { [self iconAlert:@"无图标"]; return; }
+    self.iconNote.text = @"下载中…";
     __weak typeof(self) ws = self;
     [[[NSURLSession sharedSession] dataTaskWithURL:u completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
         UIImage *img = d ? [UIImage imageWithData:d] : nil;
@@ -547,13 +546,13 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     NSString *term = [[self.fields[0] text] stringByTrimmingCharactersInSet:
         [NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (!term.length) term = self.action[@"name"];
-    if (!term.length) { [self iconAlert:@"先填名称，再按名称搜 App Store"]; return; }
+    if (!term.length) { [self iconAlert:@"先填名称"]; return; }
     NSURLComponents *c = [NSURLComponents componentsWithString:@"https://itunes.apple.com/search"];
     c.queryItems = @[[NSURLQueryItem queryItemWithName:@"term" value:term],
                      [NSURLQueryItem queryItemWithName:@"entity" value:@"software"],
                      [NSURLQueryItem queryItemWithName:@"country" value:@"CN"],
                      [NSURLQueryItem queryItemWithName:@"limit" value:@"10"]];
-    self.iconNote.text = [NSString stringWithFormat:@"正在搜「%@」…", term];
+    self.iconNote.text = @"搜索中…";
     __weak typeof(self) ws = self;
     [[[NSURLSession sharedSession] dataTaskWithURL:c.URL completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
         NSArray *results = nil;
@@ -564,13 +563,12 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!results.count) {
-                [ws iconAlert:e ? @"网络不通，检查后再试" :
-                    [NSString stringWithFormat:@"App Store 没搜到「%@」，改个名称再试", term]];
-                ws.iconNote.text = @"没取到图标，名称改准一点再点「从 App Store 取图标」。";
+                [ws iconAlert:e ? @"网络不通" : @"没搜到"];
+                ws.iconNote.text = nil;
                 return;
             }
-            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"选一个 App"
-                message:[NSString stringWithFormat:@"「%@」的搜索结果，点一个取它的图标", term]
+            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"选图标"
+                message:nil
                 preferredStyle:UIAlertControllerStyleActionSheet];
             NSUInteger n = MIN(results.count, (NSUInteger)6);
             for (NSUInteger i = 0; i < n; i++) {
@@ -701,12 +699,12 @@ static NSArray *PinInstalledCatalog(void) {
         if (u && [[UIApplication sharedApplication] canOpenURL:u]) [f addObject:a];
     }
     self.found = f;
-    UILabel *hdr = [[UILabel alloc] initWithFrame:CGRectMake(16,8,self.view.bounds.size.width-32,44)];
-    hdr.numberOfLines = 0; hdr.font = [UIFont systemFontOfSize:12]; hdr.textColor = CNCNSecondary();
+    UILabel *hdr = [[UILabel alloc] initWithFrame:CGRectMake(16,6,self.view.bounds.size.width-32,20)];
+    hdr.numberOfLines = 1; hdr.font = [UIFont systemFontOfSize:12]; hdr.textColor = CNCNSecondary();
     hdr.text = f.count
-        ? [NSString stringWithFormat:@"探到 %lu 个已装 App（常用名单逐个探，不在名单里的探不到）。点按一键添加进小组件，图标自动从 App Store 取。", (unsigned long)f.count]
-        : @"没探到名单里的 App：要么没装，要么 scheme 变了。不在名单里的手动添加照旧。";
-    UIView *hv = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,60)];
+        ? [NSString stringWithFormat:@"%lu 个", (unsigned long)f.count]
+        : @"没探到";
+    UIView *hv = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,32)];
     [hv addSubview:hdr];
     self.tableView.tableHeaderView = hv;
 }
@@ -724,7 +722,7 @@ static NSArray *PinInstalledCatalog(void) {
     c.detailTextLabel.font = [UIFont systemFontOfSize:12]; c.detailTextLabel.textColor = CNCNSecondary();
     c.indentationWidth = 12; c.indentationLevel = 1;
     if (!self.found.count) {
-        c.textLabel.text = @"没探到"; c.detailTextLabel.text = @"名单里的 App 一个都没装，或 scheme 已变";
+        c.textLabel.text = @"没探到"; c.detailTextLabel.text = nil;
         c.imageView.image = nil; c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryNone;
         return c;
     }
@@ -800,7 +798,6 @@ static NSArray *PinInstalledCatalog(void) {
 
 @interface ListVC : UITableViewController
 @property (nonatomic, strong) NSMutableArray *actions;
-@property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIView *dock;
 @end
 @implementation ListVC
@@ -838,19 +835,7 @@ static NSArray *PinInstalledCatalog(void) {
 // 头部只剩状态行（v2.8 按用户令删预览区，不恢复）。
 // v3.2 恢复 URL 小组件：下方列表绿色 + 添加到小组件、绿色 ✓ 点按
 // 移除（v2.6 添加路），只有添加的才在小组件展示。
-- (void)buildHeader {
-    CGFloat w = UIScreen.mainScreen.bounds.size.width;
-    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,88)];
-    hdr.backgroundColor = CNCNCanvas();
-    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(16,8,w-32,74)];
-    self.statusLabel.numberOfLines = 4;
-    self.statusLabel.font = [UIFont systemFontOfSize:12];
-    self.statusLabel.textColor = CNCNSecondary();
-    self.statusLabel.text = @"负一屏编辑添加「快捷跳转」直跳不回 App（iOS 17 以下）；桌面小组件点按转跳。下方绿色 + 添加、绿色 ✓ 移除";
-    [hdr addSubview:self.statusLabel];
-    self.tableView.tableHeaderView = hdr;
-    [self refreshWidgetStatus];
-}
+- (void)buildHeader {}
 - (void)buildDock {
     // v2.3 简约版去掉悬浮 dock，保留空实现兼容各处调用
     [self.dock removeFromSuperview];
@@ -858,39 +843,7 @@ static NSArray *PinInstalledCatalog(void) {
 }
 // 查桌面小组件种类，状态行明示：v3.2 只剩 URL 小组件 kind PinWidget；
 // 还留着直跳旧位（PinWidgetDirectV31/PinWidgetDirect）已失效，提示删掉重加
-- (void)refreshWidgetStatus {
-    // v3.17 去 Swift 后不再查桌面 kinds（getCurrentConfigurations 的
-    // Result<[WidgetInfo]> 闭包 ABI 不直调）；状态行靠同步诊断判读：
-    // 小组件取走过存档即已添加并同步通。gWidgetPlaced 保持未知(-1)，
-    // reload 不被它挡（节流与内容变更判断照旧防耗预算）。
-    NSString *appex = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns/PinWidgetExtension.appex"];
-    NSString *todayAppex = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns/PinTodayExtension.appex"];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:appex] ||
-        ![[NSFileManager defaultManager] fileExistsAtPath:todayAppex]) {
-        self.statusLabel.text = @"小组件扩展被签名弄丢了：换签名工具重签，保留 PlugIns 里的扩展";
-        self.statusLabel.textColor = CNCNSecondary();
-        return;
-    }
-    NSInteger inW = 0;
-    for (NSDictionary *a in self.actions) if ([a[@"inWidget"] boolValue]) inW++;
-    NSDateFormatter *df = [[NSDateFormatter alloc] init];
-    df.dateFormat = @"HH:mm:ss";
-    NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
-    double servedAt = [std doubleForKey:@"pin_last_served_at"];
-    NSString *t = servedAt > 0
-        ? @"\u2713 小组件已同步，下方绿色 + 添加动作、绿色 \u2713 移除，左上「编辑」拖动排序"
-        : @"长按桌面添加「快捷跳转」小组件，或负一屏编辑添加（iOS 17 以下直跳）";
-    NSString *diag = [NSString stringWithFormat:@"已添加 %ld 个 · 存档 %@ · 小组件取走 %@",
-        (long)inW,
-        gCurrentTS > 0 ? [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:gCurrentTS]] : @"-",
-        servedAt > 0 ? [NSString stringWithFormat:@"%ld 个 %@",
-            (long)[std integerForKey:@"pin_last_served_count"],
-            [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:servedAt]]] : @"未取走"];
-    self.statusLabel.text = [NSString stringWithFormat:@"%@\n%@\n%@",
-        t, GroupAvailable() ? @"同步：App Group 已生效" : @"同步：App Group 未生效（签名去权限），走本机直连",
-        diag];
-    self.statusLabel.textColor = CNCNSecondary();
-}
+- (void)refreshWidgetStatus {}
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self refreshWidgetStatus];
@@ -900,11 +853,11 @@ static NSArray *PinInstalledCatalog(void) {
     return s == 0 ? (NSInteger)self.actions.count : 2;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
-    return s == 0 ? @"全部动作（绿色 + 添加到小组件，绿色 ✓ 点按移除）" : nil;
+    return s == 0 ? @"全部动作" : nil;
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.20：修已安装取图标闪退。版本 3.20";
+    return @"版本 3.21";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -913,7 +866,7 @@ static NSArray *PinInstalledCatalog(void) {
     c.indentationWidth = 12; c.indentationLevel = 1;
     if (ip.section == 1) {
         c.textLabel.text = ip.row == 0 ? @"已安装" : @"添加动作";
-        c.detailTextLabel.text = ip.row == 0 ? @"探本机装了哪些常用 App，点按一键添加" : nil;
+        c.detailTextLabel.text = nil;
         c.imageView.image = [UIImage systemImageNamed:ip.row == 0 ? @"square.grid.2x2.fill" : @"plus.circle.fill"];
         c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return c;
@@ -966,7 +919,7 @@ static NSArray *PinInstalledCatalog(void) {
     NSURL *u = [NSURL URLWithString:self.actions[ip.row][@"url"]];
     if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
         if (!ok) {
-            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:@"这个 URL 没有对应的 App，或 scheme 写错了" preferredStyle:UIAlertControllerStyleAlert];
+            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:@"无对应 App" preferredStyle:UIAlertControllerStyleAlert];
             [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
             [self presentViewController:ac animated:YES completion:nil];
         }
@@ -1147,7 +1100,7 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
         // 打不开才建界面弹窗，不让用户对着空页；等根视图进层级再弹
         [ws buildUI];
         dispatch_async(dispatch_get_main_queue(), ^{
-            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:[NSString stringWithFormat:@"%@ 没有对应的 App，或 scheme 写错了", u.absoluteString] preferredStyle:UIAlertControllerStyleAlert];
+            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:u.absoluteString preferredStyle:UIAlertControllerStyleAlert];
             [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
             [ws.window.rootViewController presentViewController:ac animated:YES completion:nil];
         });
