@@ -39,7 +39,7 @@ extension Color {
 // v1.6：iOS 27 新 API RunSystemShortcutIntent，同类（Launcher Quick Widget /
 // Plain Launcher）不闪直跳就是它。SystemShortcut 不能程序构造：用户长按
 // 小组件「编辑小组件」亲自选 App/快捷指令，系统直跳不经过主 App。
-// 原 URL 小组件保留给自定义 scheme 深链和低版本（保留全部原有功能）。
+// v2.7 起只留直跳小组件，URL 转跳小组件已删（点按不回主 App）。
 // 画廊预览无法伪造 SystemShortcut，空状态即预览样式。
 @available(iOS 27.0, *)
 struct DirectWidgetConfigurationIntent: WidgetConfigurationIntent {
@@ -234,53 +234,12 @@ struct DirectWidget: Widget {
 
 // v2.7：只留系统直跳小组件，URL 转跳小组件删除——桌面旧的「快捷跳转」
 // 会失效，删掉重新添加「快捷直跳」即可，点按再不回主 App。
-// iOS 27 以下无 RunSystemShortcutIntent，只给占位提示，不做 URL 转跳。
-struct LegacyWidgetView: View {
-    var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "bolt.fill").font(.system(size: 20)).foregroundColor(CN.accent)
-            Text("快捷直跳需 iOS 27").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 8)
-    }
-}
-
-struct LegacyProvider: TimelineProvider {
-    func placeholder(in context: Context) -> LegacyEntry { LegacyEntry(date: Date()) }
-    func getSnapshot(in context: Context, completion: @escaping (LegacyEntry) -> Void) {
-        completion(LegacyEntry(date: Date()))
-    }
-    func getTimeline(in context: Context, completion: @escaping (Timeline<LegacyEntry>) -> Void) {
-        completion(Timeline(entries: [LegacyEntry(date: Date())], policy: .never))
-    }
-}
-
-struct LegacyEntry: TimelineEntry { let date: Date }
-
-struct LegacyWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "PinWidgetLegacy", provider: LegacyProvider()) { _ in
-            if #available(iOS 17.0, *) {
-                LegacyWidgetView().containerBackground(CN.canvas, for: .widget)
-            } else {
-                LegacyWidgetView()
-            }
-        }
-        .configurationDisplayName("快捷直跳")
-        .description("iOS 27 直跳不闪")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
-    }
-}
-
+// WidgetBundleBuilder 不支持 body 里 if/else 可用性分支，改可用性标注：
+// 整个 bundle 标 iOS 27，body 只列直跳；iOS 27 以下无小组件（直跳本就需 27）。
+@available(iOS 27.0, *)
 @main
 struct PinWidgetBundle: WidgetBundle {
     var body: some Widget {
-        if #available(iOS 27.0, *) {
-            DirectWidget()
-        } else {
-            LegacyWidget()
-        }
+        DirectWidget()
     }
 }
