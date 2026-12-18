@@ -2,6 +2,9 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
+// v3.12 修 v3.11 编译失败 shortcut 参数必须可选：WidgetConfigurationIntent
+// 参数改 SystemShortcut? 可选，视图 if let 解包后原样透传给
+// RunSystemShortcutIntent（不抽值存储）；未选时显示长按编辑提示。
 // v3.9 修 v3.8 编译失败 AppIntent unresolved：import 顺序 AppIntents 居首、
 // 全部类型显式 @available(iOS 27.0, *)、配置意图显式 AppIntent+WidgetConfigurationIntent
 // 双 conformance（不靠协议继承推断）；build-mac.sh 显式 -framework AppIntents
@@ -11,7 +14,7 @@ import WidgetKit
 // 把 SystemShortcut 抽进自有 entry 数组、与 URL 小组件同 appex 部署 14。
 // 这版照官方 RunSystemShortcutIntent 示例原样：
 // - 单独一个 iOS 27 appex（部署目标 27，URL 网格 appex 保持 14 不受影响）
-// - 配置意图单个非可选 @Parameter SystemShortcut（官方原形，非可选/非数组）
+// - 配置意图单个可选 @Parameter SystemShortcut?（编译器要求可选，非数组）
 // - entry 直接持 configuration，视图直接用 entry.configuration.shortcut，
 //   不抽值、不存自有属性（SystemShortcut 是不透明系统值，只能原样透传）
 // - promptsForUserConfiguration：添加时系统先让用户选应用（如淘宝）
@@ -25,7 +28,7 @@ struct DirectWidgetConfigurationIntent: AppIntent, WidgetConfigurationIntent {
     static var description: IntentDescription { "点按直达所选应用，不回主 App" }
 
     @Parameter(title: "应用")
-    var shortcut: SystemShortcut
+    var shortcut: SystemShortcut?
 }
 
 @available(iOS 27.0, *)
@@ -55,20 +58,33 @@ struct DirectWidgetView: View {
     let entry: DirectEntry
 
     var body: some View {
-        Button(intent: RunSystemShortcutIntent(shortcut: entry.configuration.shortcut)) {
+        if let shortcut = entry.configuration.shortcut {
+            Button(intent: RunSystemShortcutIntent(shortcut: shortcut)) {
+                VStack(spacing: 8) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundColor(.orange)
+                    Text(shortcut.displayRepresentation.title)
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .containerBackground(Color(.systemBackground), for: .widget)
+        } else {
             VStack(spacing: 8) {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 34, weight: .bold))
                     .foregroundColor(.orange)
-                Text(entry.configuration.shortcut.displayRepresentation.title)
+                Text("长按编辑选择应用")
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
+            .containerBackground(Color(.systemBackground), for: .widget)
         }
-        .buttonStyle(.plain)
-        .containerBackground(Color(.systemBackground), for: .widget)
     }
 }
 

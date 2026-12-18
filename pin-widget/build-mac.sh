@@ -36,7 +36,7 @@ cp today/Info.plist Payload/PinWidget.app/PlugIns/PinTodayExtension.appex/Info.p
 # SPM linkerSettings 声明框架、IPHONEOS_DEPLOYMENT_TARGET=27.0 写死、
 # processor 带 --bundle-identifier。
 # v3.8 iOS 27 直跳单独 appex（部署目标 27，与 URL 网格 appex 的 14 分开）：
-# 官方原形单个非可选 SystemShortcut 参数，entry.configuration 直透传。
+# 单个可选 SystemShortcut? 参数（编译器要求可选），解包后原样透传。
 # 元数据生成照 v1.6-v3.1 实证的 flowflow 配方：手写 swiftc
 # -emit-const-values -const-gather-protocols-file 出来只有 2 字节空数组，
 # processor 报 Extracted no relevant symbols（v3.7 就栽在这，v1.6 已实证）；
