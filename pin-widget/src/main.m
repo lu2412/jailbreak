@@ -281,33 +281,42 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     NSInteger rows = MAX(1, (NSInteger)ceil(sel / (double)cols));
     UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,176)];
     hdr.backgroundColor = CNCNCanvas();
-    // 紧凑玻璃头卡（v2.1 干净液态：去掉 v2.0 过大黑 hero）
-    UIVisualEffectView *hero = CNGlass(CGRectMake(16,8,w-32,84), 24, NO);
+    // v2.2 全新现代风：靛紫→青渐变大卡 + 光晕圆 + 大字，抛弃旧黑 hero/番茄
+    UIView *hero = [[UIView alloc] initWithFrame:CGRectMake(16,8,w-32,132)];
+    hero.layer.cornerRadius = 28; hero.layer.cornerCurve = kCACornerCurveContinuous; hero.clipsToBounds = YES;
+    CAGradientLayer *grad = [CAGradientLayer layer];
+    grad.frame = hero.bounds; grad.startPoint = CGPointMake(0,0); grad.endPoint = CGPointMake(1,1);
+    grad.colors = @[(id)[UIColor colorWithRed:0.36 green:0.24 blue:0.95 alpha:1].CGColor,
+                    (id)[UIColor colorWithRed:0.10 green:0.45 blue:1.0 alpha:1].CGColor,
+                    (id)[UIColor colorWithRed:0.0 green:0.85 blue:0.80 alpha:1].CGColor];
+    [hero.layer addSublayer:grad];
+    for (NSArray *c in @[@[@(w-150),@(-50),@(130),@(0.20)], @[@(w-90),@(70),@(90),@(0.14)], @[@(-30),@(80),@(100),@(0.12)]]) {
+        UIView *orb = [[UIView alloc] initWithFrame:CGRectMake([c[0] floatValue],[c[1] floatValue],[c[2] floatValue],[c[2] floatValue])];
+        orb.backgroundColor = [UIColor colorWithWhite:1 alpha:[c[3] floatValue]];
+        orb.layer.cornerRadius = [c[2] floatValue]/2; [hero addSubview:orb];
+    }
     [hdr addSubview:hero];
-    UIView *badge = [[UIView alloc] initWithFrame:CGRectMake(16,18,48,48)];
-    badge.backgroundColor = CNCNAccent(); badge.layer.cornerRadius = 14; badge.layer.cornerCurve = kCACornerCurveContinuous;
-    UIImageView *bolt = [[UIImageView alloc] initWithFrame:CGRectMake(12,12,24,24)];
-    bolt.image = [UIImage systemImageNamed:@"bolt.fill"]; bolt.tintColor = UIColor.whiteColor;
-    [badge addSubview:bolt]; [hero.contentView addSubview:badge];
-    UILabel *hl = [[UILabel alloc] initWithFrame:CGRectMake(76,16,w-32-76-70,24)];
-    hl.text = @"快捷直跳"; hl.font = CNRounded(19, UIFontWeightBold); hl.textColor = CNCNInk();
-    [hero.contentView addSubview:hl];
-    UILabel *hs = [[UILabel alloc] initWithFrame:CGRectMake(76,42,w-32-76-16,34)];
-    hs.numberOfLines = 2; hs.text = @"iOS 27 直跳不回主 App · 长按桌面添加小组件，编辑选应用";
-    hs.font = CNFontMeta(); hs.textColor = CNCNSecondary();
-    [hero.contentView addSubview:hs];
-    UILabel *chipL = [[UILabel alloc] initWithFrame:CGRectMake(w-32-58,14,44,22)];
-    chipL.text = @"v2.1"; chipL.font = CNFontChip(); chipL.textAlignment = NSTextAlignmentCenter;
-    chipL.textColor = CNCNAccent(); chipL.backgroundColor = CNCNAccentSoft();
-    chipL.layer.cornerRadius = 11; chipL.clipsToBounds = YES;
-    [hero.contentView addSubview:chipL];
-    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(20,100,w-40,36)];
+    UILabel *eyebrow = [[UILabel alloc] initWithFrame:CGRectMake(20,16,w-120,18)];
+    eyebrow.text = @"⚡ iOS 27 DIRECT JUMP"; eyebrow.font = CNRounded(12, UIFontWeightHeavy);
+    eyebrow.textColor = [UIColor colorWithWhite:1 alpha:0.75]; [hero addSubview:eyebrow];
+    UILabel *hl = [[UILabel alloc] initWithFrame:CGRectMake(20,36,240,44)];
+    hl.text = @"快捷跳转"; hl.font = CNRounded(36, UIFontWeightHeavy); hl.textColor = UIColor.whiteColor;
+    [hero addSubview:hl];
+    UILabel *hs = [[UILabel alloc] initWithFrame:CGRectMake(20,86,w-72,36)];
+    hs.numberOfLines = 2; hs.text = @"点按直达，不回主 App\n长按桌面添加「快捷直跳」编辑选应用";
+    hs.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    hs.textColor = [UIColor colorWithWhite:1 alpha:0.85]; [hero addSubview:hs];
+    UILabel *chipL = [[UILabel alloc] initWithFrame:CGRectMake(w-32-58,16,44,22)];
+    chipL.text = @"v2.2"; chipL.font = CNFontChip(); chipL.textAlignment = NSTextAlignmentCenter;
+    chipL.textColor = UIColor.whiteColor; chipL.backgroundColor = [UIColor colorWithWhite:1 alpha:0.22];
+    chipL.layer.cornerRadius = 11; chipL.clipsToBounds = YES; [hero addSubview:chipL];
+    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(20,148,w-40,36)];
     self.statusLabel.numberOfLines = 2;
     self.statusLabel.font = CNFontMeta();
     self.statusLabel.textColor = GroupDefaults() ? CNCNSecondary() : CNCNAccent();
-    self.statusLabel.text = GroupDefaults() ? @"正在查桌面小组件…" : @"⚠ App Group 未生效：小组件图标不会实时同步。v2.1 已把权限签进包内，签名时保留 entitlements 再签";
+    self.statusLabel.text = GroupDefaults() ? @"正在查桌面小组件…" : @"⚠ App Group 未生效：小组件图标不会实时同步。v2.2 已把权限签进包内，签名时保留 entitlements 再签";
     [hdr addSubview:self.statusLabel];
-    CGFloat py = 140;
+    CGFloat py = 188;
     UILabel *pl = [[UILabel alloc] initWithFrame:CGRectMake(20,py,w-120,22)];
     pl.text = @"小组件预览"; pl.font = CNFontCardTitle(); pl.textColor = CNCNInk();
     [hdr addSubview:pl];
@@ -519,8 +528,8 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效，小组件只能显示默认动作。v2.1 已把 group.com.donk.pinwidget 签进 App 与小组件，签名工具须保留 entitlements（不要清空权限）再签。\n";
-    return [warn stringByAppendingString:@"不闪直跳（iOS 27）：删掉桌面旧的「快捷跳转」小组件，添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。旧「快捷跳转」走 URL 转跳，会闪一下，只适合自定义深链和自定义图标；点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.1"];
+    NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效，小组件只能显示默认动作。v2.2 已把 group.com.donk.pinwidget 签进 App 与小组件，签名工具须保留 entitlements（不要清空权限）再签。\n";
+    return [warn stringByAppendingString:@"不闪直跳（iOS 27）：删掉桌面旧的「快捷跳转」小组件，添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。旧「快捷跳转」走 URL 转跳，会闪一下，只适合自定义深链和自定义图标；点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.2"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];

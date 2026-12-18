@@ -11,7 +11,7 @@ static inline UIColor *CNColor(unsigned light, unsigned dark) {
         return [UIColor colorWithRed:((v>>16)&0xff)/255.0 green:((v>>8)&0xff)/255.0 blue:(v&0xff)/255.0 alpha:1];
     }];
 }
-static inline UIColor *CNCNCanvas(void)    { return CNColor(0xF2F4F8, 0x0F1114); } // 冷雾灰画布，唯一背景
+static inline UIColor *CNCNCanvas(void)    { return CNColor(0xF3F1FA, 0x0D0B18); } // 冷雾灰画布，唯一背景
 static inline UIColor *CNCNSurface(void)   { return CNColor(0xFFFFFF, 0x1B1E23); } // 无边框白面
 static inline UIColor *CNCNWell(void)      { return CNColor(0xE1E4EA, 0x262A31); } // 画布上的凹槽
 static inline UIColor *CNCNHairline(void)  { return CNColor(0xD9DCE3, 0x2F343C); } // 只给环/虚线，永不作卡边框
@@ -19,8 +19,8 @@ static inline UIColor *CNCNInk(void)       { return CNColor(0x15171C, 0xF3F4F6);
 static inline UIColor *CNCNText(void)      { return CNColor(0x2A2D34, 0xDFE1E6); } // 句子正文
 static inline UIColor *CNCNSecondary(void) { return CNColor(0x6A6F7A, 0x9499A3); } // 眉题/时间/副标
 static inline UIColor *CNCNTertiary(void)  { return CNColor(0xA3A8B2, 0x636872); } // 未选/占位
-static inline UIColor *CNCNAccent(void)    { return CNColor(0x007AFF, 0x0A84FF); } // 番茄：只给新/活/你的动作，每屏≤3
-static inline UIColor *CNCNAccentSoft(void){ return CNColor(0xE3F0FF, 0x12365E); } // 番茄软底，只给已点反应
+static inline UIColor *CNCNAccent(void)    { return CNColor(0x6C4CF1, 0x9D86FF); } // 番茄：只给新/活/你的动作，每屏≤3
+static inline UIColor *CNCNAccentSoft(void){ return CNColor(0xE9E4FF, 0x2A2150); } // 番茄软底，只给已点反应
 
 // 圆角（continuous）：重圆角 26–34
 static const CGFloat CNRadiusHero = 34;   // photo-hero
