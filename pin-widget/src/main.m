@@ -151,7 +151,7 @@ static UIColor *HexColor(NSString *hex) {
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
     NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效（签名工具去掉了），小组件只能显示默认动作，编辑不会同步。换带 App Group 的证书签可解决。\n";
-    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。版本 1.4"];
+    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。版本 1.5"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -211,9 +211,16 @@ static UIColor *HexColor(NSString *hex) {
 }
 @end
 
+// 启动图同色（与 UILaunchScreen 的 LaunchColor 一致）：透明窗会被系统渲染成黑，
+// 转跳闪的那一下必须是这个浅色，和淘宝等目标 App 的白启动页衔接才不黑。
+static UIColor *LaunchColor(void) {
+    return [UIColor colorWithRed:0.96 green:0.97 blue:0.99 alpha:1];
+}
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) NSURL *pendingURL;
+@property (nonatomic, strong) NSDate *pendingDate;
+@property (nonatomic, assign) NSInteger openAttempts;
 @property (nonatomic, strong) UIView *coverView;
 @property (nonatomic, assign) BOOL uiBuilt;
 - (void)handleJumpURL:(NSURL *)url;
@@ -224,15 +231,16 @@ static UIColor *HexColor(NSString *hex) {
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)o {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    self.window.backgroundColor = UIColor.clearColor;
+    self.window.backgroundColor = LaunchColor();
     NSURL *u = o[UIApplicationLaunchOptionsURLKey];
     if (u) {
-        // 冷启动转跳：不建列表界面，透明空根视图，立即转跳，闪一下最小化
+        // 冷启动转跳：不建列表界面，根视图刷启动图同色（透明=黑屏），
+        // 窗口露出来之前就先发起转跳，闪一下最短
         UIViewController *blank = [[UIViewController alloc] init];
-        blank.view.backgroundColor = UIColor.clearColor;
+        blank.view.backgroundColor = LaunchColor();
         self.window.rootViewController = blank;
-        [self.window makeKeyAndVisible];
         [self handleJumpURL:u];
+        [self.window makeKeyAndVisible];
     } else {
         [self buildUI];
         [self.window makeKeyAndVisible];
@@ -245,19 +253,18 @@ static UIColor *HexColor(NSString *hex) {
     ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
 }
-// 退后台时盖透明遮罩：小组件点按热启动时系统先露的快照是空的，不露列表界面
+// 退后台时盖启动图同色遮罩：小组件点按热启动时系统先露的快照是浅色空页，
+// 不露列表界面、也不黑（透明遮罩+根视图 alpha 0 会被渲染成黑，v1.4 实证）
 - (void)showCover {
     if (!self.uiBuilt || self.coverView) return;
     self.coverView = [[UIView alloc] initWithFrame:self.window.bounds];
-    self.coverView.backgroundColor = UIColor.clearColor;
+    self.coverView.backgroundColor = LaunchColor();
     self.coverView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.window addSubview:self.coverView];
-    self.window.rootViewController.view.alpha = 0;
 }
 - (void)hideCover {
     [self.coverView removeFromSuperview];
     self.coverView = nil;
-    self.window.rootViewController.view.alpha = 1;
 }
 - (void)applicationWillResignActive:(UIApplication *)app { [self showCover]; }
 // 小组件点按：系统把 pinwidget://open?u=<目标> 交给主 App，这里解出目标立即转跳（无延迟）。
@@ -276,22 +283,37 @@ static UIColor *HexColor(NSString *hex) {
     }
     if (!target) { [self buildUI]; [self hideCover]; return; }
     self.pendingURL = target;
+    self.pendingDate = [NSDate date];
+    self.openAttempts = 0;
     [self showCover];
-    // 已 active 立刻开；未 active 等 didBecomeActive 那一刻开（不加额外延迟，闪一下最短且可靠）
-    if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) [self openPending];
+    // 不等 active 立刻发起转跳（等 didBecomeActive 是 v1.4 黑一下停顿的主因）；
+    // 太早被系统拒了，didBecomeActive 时再补一次
+    [self openPending];
 }
 - (void)applicationDidBecomeActive:(UIApplication *)app {
+    // pending 超过 3 秒说明是上次转跳的残留（手动打开 App），丢掉不乱跳
+    if (self.pendingURL && [self.pendingDate timeIntervalSinceNow] < -3) {
+        self.pendingURL = nil;
+        [self hideCover];
+        return;
+    }
     if (self.pendingURL) [self openPending];
     else [self hideCover];
 }
 - (void)openPending {
     NSURL *u = self.pendingURL;
     if (!u) return;
-    self.pendingURL = nil;
+    self.openAttempts++;
     __weak typeof(self) ws = self;
     [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
-        if (ok) return;
-        // 打不开才建界面弹窗，不让用户对着透明页
+        if (ok) { ws.pendingURL = nil; return; }
+        // 第一次失败多半是发起太早（还没 active）：前台时立刻补开一次；
+        // 还在 inactive 就留 pending 等 didBecomeActive 补开；已退后台不乱跳
+        UIApplicationState st = [UIApplication sharedApplication].applicationState;
+        if (ws.openAttempts < 2 && st == UIApplicationStateActive) { [ws openPending]; return; }
+        if (ws.openAttempts < 2 && st == UIApplicationStateInactive) return;
+        ws.pendingURL = nil;
+        // 打不开才建界面弹窗，不让用户对着空页
         [ws buildUI];
         [ws hideCover];
         UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:[NSString stringWithFormat:@"%@ 没有对应的 App，或 scheme 写错了", u.absoluteString] preferredStyle:UIAlertControllerStyleAlert];
