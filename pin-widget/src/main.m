@@ -603,6 +603,170 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 @end
 
+
+// v3.19 已装检测：沙盒不给枚举本机 App，只能预置常用名单逐个
+// canOpenURL 探（scheme 须同步写进 Info.plist LSApplicationQueriesSchemes，
+// 系统上限 50 个，名单挑最常用且 scheme 可查证的）。只显示探到的，
+// 点按一键加成动作进小组件并顺带 App Store 取图标；探不到明示，
+// 不在名单里的 App 探不到（手动添加照旧）。
+static NSArray *PinInstalledCatalog(void) {
+    return @[
+        @{@"name":@"微信",@"url":@"weixin://",@"symbol":@"message.fill",@"color":@"07C160"},
+        @{@"name":@"支付宝",@"url":@"alipays://",@"symbol":@"yensign.circle.fill",@"color":@"1677FF"},
+        @{@"name":@"淘宝",@"url":@"taobao://",@"symbol":@"bag.fill",@"color":@"FF5000"},
+        @{@"name":@"京东",@"url":@"openApp.jdMobile://",@"symbol":@"cart.fill",@"color":@"E1251B"},
+        @{@"name":@"抖音",@"url":@"snssdk1128://",@"symbol":@"music.note",@"color":@"161823"},
+        @{@"name":@"小红书",@"url":@"xhsdiscover://",@"symbol":@"book.fill",@"color":@"FF2D55"},
+        @{@"name":@"美团",@"url":@"imeituan://",@"symbol":@"fork.knife",@"color":@"FFC300"},
+        @{@"name":@"饿了么",@"url":@"eleme://",@"symbol":@"bag.fill",@"color":@"0097FF"},
+        @{@"name":@"拼多多",@"url":@"pinduoduo://",@"symbol":@"cart.fill",@"color":@"E02E24"},
+        @{@"name":@"哔哩哔哩",@"url":@"bilibili://",@"symbol":@"play.rectangle.fill",@"color":@"FB7299"},
+        @{@"name":@"微博",@"url":@"sinaweibo://",@"symbol":@"eye.fill",@"color":@"E6162D"},
+        @{@"name":@"知乎",@"url":@"zhihu://",@"symbol":@"text.bubble.fill",@"color":@"0066FF"},
+        @{@"name":@"高德地图",@"url":@"iosamap://",@"symbol":@"map.fill",@"color":@"0091FF"},
+        @{@"name":@"百度地图",@"url":@"baidumap://",@"symbol":@"map.fill",@"color":@"3385FF"},
+        @{@"name":@"网易云音乐",@"url":@"orpheus://",@"symbol":@"music.note",@"color":@"D33A31"},
+        @{@"name":@"QQ音乐",@"url":@"qqmusic://",@"symbol":@"music.note",@"color":@"31C27C"},
+        @{@"name":@"钉钉",@"url":@"dingtalk://",@"symbol":@"bell.fill",@"color":@"0089FF"},
+        @{@"name":@"企业微信",@"url":@"wxwork://",@"symbol":@"briefcase.fill",@"color":@"2E6BE6"},
+        @{@"name":@"飞书",@"url":@"feishu://",@"symbol":@"paperplane.fill",@"color":@"3370FF"},
+        @{@"name":@"Telegram",@"url":@"tg://",@"symbol":@"paperplane.fill",@"color":@"229ED9"},
+        @{@"name":@"WhatsApp",@"url":@"whatsapp://",@"symbol":@"phone.fill",@"color":@"25D366"},
+        @{@"name":@"Instagram",@"url":@"instagram://",@"symbol":@"camera.fill",@"color":@"E1306C"},
+        @{@"name":@"YouTube",@"url":@"youtube://",@"symbol":@"play.rectangle.fill",@"color":@"FF0000"},
+        @{@"name":@"X",@"url":@"twitter://",@"symbol":@"at",@"color":@"161823"},
+        @{@"name":@"QQ",@"url":@"mqq://",@"symbol":@"message.fill",@"color":@"12B7F5"},
+        @{@"name":@"快手",@"url":@"kwai://",@"symbol":@"video.fill",@"color":@"FF4906"},
+        @{@"name":@"闲鱼",@"url":@"fleamarket://",@"symbol":@"tag.fill",@"color":@"FFE60F"},
+        @{@"name":@"大众点评",@"url":@"dianping://",@"symbol":@"star.fill",@"color":@"FF6633"},
+        @{@"name":@"百度",@"url":@"baiduboxapp://",@"symbol":@"magnifyingglass",@"color":@"306EFF"},
+        @{@"name":@"爱奇艺",@"url":@"iqiyi://",@"symbol":@"play.rectangle.fill",@"color":@"00BE06"},
+        @{@"name":@"优酷",@"url":@"youku://",@"symbol":@"play.rectangle.fill",@"color":@"00A0E9"},
+        @{@"name":@"腾讯视频",@"url":@"tenvideo2://",@"symbol":@"play.rectangle.fill",@"color":@"FF5C38"},
+        @{@"name":@"携程",@"url":@"ctrip://",@"symbol":@"airplane",@"color":@"2577E3"},
+        @{@"name":@"滴滴",@"url":@"diditaxi://",@"symbol":@"car.fill",@"color":@"FF7D41"},
+        @{@"name":@"WPS",@"url":@"wpsoffice://",@"symbol":@"doc.fill",@"color":@"E60012"},
+        @{@"name":@"腾讯会议",@"url":@"wemeet://",@"symbol":@"video.fill",@"color":@"0066FF"},
+        @{@"name":@"夸克",@"url":@"quark://",@"symbol":@"safari.fill",@"color":@"6C5CE7"},
+        @{@"name":@"UC浏览器",@"url":@"ucbrowser://",@"symbol":@"safari.fill",@"color":@"FF6A00"},
+        @{@"name":@"有道词典",@"url":@"yddict://",@"symbol":@"character.book.closed.fill",@"color":@"E60012"},
+        @{@"name":@"App Store",@"url":@"itms-apps://",@"symbol":@"app.badge.fill",@"color":@"0A84FF"},
+        @{@"name":@"设置",@"url":@"App-Prefs://",@"symbol":@"gearshape.fill",@"color":@"8E8E93"},
+        @{@"name":@"相机",@"url":@"camera://",@"symbol":@"camera.fill",@"color":@"007AFF"},
+    ];
+}
+
+@interface InstalledVC : UITableViewController
+@property (nonatomic, strong) NSMutableArray *actions;
+@property (nonatomic, strong) NSArray *found;
+@property (nonatomic, copy) void (^onChange)(void);
+@end
+@implementation InstalledVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"已安装";
+    self.tableView.rowHeight = 60;
+    self.tableView.backgroundColor = CNCNCanvas();
+    NSMutableArray *f = [NSMutableArray array];
+    for (NSDictionary *a in PinInstalledCatalog()) {
+        NSURL *u = [NSURL URLWithString:a[@"url"]];
+        if (u && [[UIApplication sharedApplication] canOpenURL:u]) [f addObject:a];
+    }
+    self.found = f;
+    UILabel *hdr = [[UILabel alloc] initWithFrame:CGRectMake(16,8,self.view.bounds.size.width-32,44)];
+    hdr.numberOfLines = 0; hdr.font = [UIFont systemFontOfSize:12]; hdr.textColor = CNCNSecondary();
+    hdr.text = f.count
+        ? [NSString stringWithFormat:@"探到 %lu 个已装 App（常用名单逐个探，不在名单里的探不到）。点按一键添加进小组件，图标自动从 App Store 取。", (unsigned long)f.count]
+        : @"没探到名单里的 App：要么没装，要么 scheme 变了。不在名单里的手动添加照旧。";
+    UIView *hv = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,60)];
+    [hv addSubview:hdr];
+    self.tableView.tableHeaderView = hv;
+}
+- (BOOL)alreadyAdded:(NSDictionary *)a {
+    for (NSDictionary *x in self.actions)
+        if ([x[@"url"] isEqualToString:a[@"url"]] && [x[@"inWidget"] boolValue]) return YES;
+    return NO;
+}
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
+    return self.found.count ? (NSInteger)self.found.count : 1;
+}
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
+    PinCell *c = [t dequeueReusableCellWithIdentifier:@"i"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"i"];
+    c.textLabel.font = [UIFont systemFontOfSize:17]; c.textLabel.textColor = CNCNInk();
+    c.detailTextLabel.font = [UIFont systemFontOfSize:12]; c.detailTextLabel.textColor = CNCNSecondary();
+    c.indentationWidth = 12; c.indentationLevel = 1;
+    if (!self.found.count) {
+        c.textLabel.text = @"没探到"; c.detailTextLabel.text = @"名单里的 App 一个都没装，或 scheme 已变";
+        c.imageView.image = nil; c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryNone;
+        return c;
+    }
+    NSDictionary *a = self.found[ip.row];
+    c.textLabel.text = a[@"name"]; c.detailTextLabel.text = a[@"url"];
+    c.imageView.image = PinIconImage(a, 40);
+    BOOL added = [self alreadyAdded:a];
+    c.accessoryView = nil;
+    c.accessoryType = added ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    c.tintColor = [UIColor systemGreenColor];
+    return c;
+}
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [t deselectRowAtIndexPath:ip animated:YES];
+    if (!self.found.count) return;
+    NSDictionary *a = self.found[ip.row];
+    if ([self alreadyAdded:a]) return;
+    NSMutableDictionary *m = nil;
+    for (NSMutableDictionary *x in self.actions)
+        if ([x[@"url"] isEqualToString:a[@"url"]]) { m = x; break; }
+    if (!m) {
+        m = [a mutableCopy];
+        m[@"id"] = [NSUUID UUID].UUIDString;
+        [self.actions addObject:m];
+    }
+    m[@"inWidget"] = @YES;
+    SaveActions(self.actions);
+    if (self.onChange) self.onChange();
+    [t reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationNone];
+    [self fetchIconFor:m];
+}
+// 顺带 App Store 取图标：按名称搜，取第一个结果 artwork，
+// 下载缩 120 存 icon 再 SaveActions 同步；失败静默留符号图标。
+- (void)fetchIconFor:(NSMutableDictionary *)m {
+    if (m[@"icon"]) return;
+    NSURLComponents *c = [NSURLComponents componentsWithString:@"https://itunes.apple.com/search"];
+    c.queryItems = @[[NSURLQueryItem queryItemWithName:@"term" value:m[@"name"] ?: @""],
+                     [NSURLQueryItem queryItemWithName:@"entity" value:@"software"],
+                     [NSURLQueryItem queryItemWithName:@"country" value:@"CN"],
+                     [NSURLQueryItem queryItemWithName:@"limit" value:@"5"]];
+    __weak typeof(self) ws = self;
+    [[[NSURLSession sharedSession] dataTaskWithURL:c.URL completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        NSString *art = nil;
+        if (d) {
+            id o = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+            NSArray *res = [o isKindOfClass:[NSDictionary class]] ? o[@"results"] : nil;
+            if ([res isKindOfClass:[NSArray class]] && res.count && [res[0] isKindOfClass:[NSDictionary class]])
+                art = [res[0][@"artworkUrl512"] isKindOfClass:[NSString class]] ? res[0][@"artworkUrl512"] : res[0][@"artworkUrl100"];
+        }
+        if (![art isKindOfClass:[NSString class]] || !art.length) return;
+        [[[NSURLSession sharedSession] dataTaskWithURL:[NSURL URLWithString:art]
+            completionHandler:^(NSData *d2, NSURLResponse *r2, NSError *e2) {
+                UIImage *img = d2 ? [UIImage imageWithData:d2] : nil;
+                if (!img) return;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    UIGraphicsBeginImageContextWithOptions(CGSizeMake(120,120), NO, 1);
+                    [img drawInRect:CGRectMake(0,0,120,120)];
+                    UIImage *small = UIGraphicsGetImageFromCurrentImageContext();
+                    UIGraphicsEndImageContext();
+                    if (!small) return;
+                    m[@"icon"] = [UIImageJPEGRepresentation(small, 0.85) base64EncodedStringWithOptions:0];
+                    SaveActions(ws.actions);
+                    if (ws.onChange) ws.onChange();
+                    [ws.tableView reloadData];
+                });
+            }] resume];
+    }] resume];
+}
+@end
+
 @interface ListVC : UITableViewController
 @property (nonatomic, strong) NSMutableArray *actions;
 @property (nonatomic, strong) UILabel *statusLabel;
@@ -702,14 +866,14 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
-    return s == 0 ? (NSInteger)self.actions.count : 1;
+    return s == 0 ? (NSInteger)self.actions.count : 2;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
     return s == 0 ? @"全部动作（绿色 + 添加到小组件，绿色 ✓ 点按移除）" : nil;
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.18：修有时跳两遍——转跳单飞，首跳回调未回不补跳。版本 3.18";
+    return @"v3.19：已装检测——常用名单逐个探，探到的点按一键添加进小组件。版本 3.19";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -717,7 +881,9 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     c.detailTextLabel.font = [UIFont systemFontOfSize:12]; c.detailTextLabel.textColor = CNCNSecondary();
     c.indentationWidth = 12; c.indentationLevel = 1;
     if (ip.section == 1) {
-        c.textLabel.text = @"添加动作"; c.detailTextLabel.text = nil; c.imageView.image = [UIImage systemImageNamed:@"plus.circle.fill"];
+        c.textLabel.text = ip.row == 0 ? @"已安装" : @"添加动作";
+        c.detailTextLabel.text = ip.row == 0 ? @"探本机装了哪些常用 App，点按一键添加" : nil;
+        c.imageView.image = [UIImage systemImageNamed:ip.row == 0 ? @"square.grid.2x2.fill" : @"plus.circle.fill"];
         c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return c;
     }
@@ -756,7 +922,16 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [t deselectRowAtIndexPath:ip animated:YES];
-    if (ip.section == 1) { [self add]; return; }
+    if (ip.section == 1) {
+        if (ip.row == 0) {
+            InstalledVC *vc = [[InstalledVC alloc] initWithStyle:UITableViewStylePlain];
+            vc.actions = self.actions;
+            __weak typeof(self) ws = self;
+            vc.onChange = ^{ [ws.tableView reloadData]; [ws refreshWidgetStatus]; };
+            [self.navigationController pushViewController:vc animated:YES];
+        } else [self add];
+        return;
+    }
     NSURL *u = [NSURL URLWithString:self.actions[ip.row][@"url"]];
     if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
         if (!ok) {
