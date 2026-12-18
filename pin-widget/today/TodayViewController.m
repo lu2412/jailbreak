@@ -46,7 +46,8 @@ static UIColor *PinHexColor(NSString *hex) {
     NSData *d = [g dataForKey:@"pin_actions_v1"];
     if (d) {
         id list = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
-        if ([list isKindOfClass:[NSArray class]] && [list count]) {
+        // v3.4：空数组=用户删空了，返回空（显示添加提示），不回默认 8 个
+        if ([list isKindOfClass:[NSArray class]]) {
             NSMutableArray *out = [NSMutableArray array];
             for (id a in list) {
                 if (![a isKindOfClass:[NSDictionary class]]) continue;

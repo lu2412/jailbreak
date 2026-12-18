@@ -35,12 +35,15 @@ enum PinStore {
 
     // 全部动作（App 内顺序：已添加在前=预览序，未添加在后）
     static func loadAll() -> [PinAction] {
+        // v3.4：存档存在就以存档为准，空数组=用户删空了，照样返回空；
+        // 只有从没存过（无存档）才给默认。旧版把空数组当无存档，
+        // 删完小组件又冒出默认 8 个（用户真机实证）。
         if let d = groupDefaults?.data(forKey: key),
-           let list = try? JSONDecoder().decode([PinAction].self, from: d), !list.isEmpty {
+           let list = try? JSONDecoder().decode([PinAction].self, from: d) {
             return list
         }
         if let d = UserDefaults.standard.data(forKey: key),
-           let list = try? JSONDecoder().decode([PinAction].self, from: d), !list.isEmpty {
+           let list = try? JSONDecoder().decode([PinAction].self, from: d) {
             return list
         }
         return defaults

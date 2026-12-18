@@ -28,7 +28,8 @@ static NSMutableArray *LoadActions(void) {
     NSArray *raw = nil;
     if (d) {
         id list = [NSJSONSerialization JSONObjectWithData:d options:NSJSONReadingMutableContainers error:nil];
-        if ([list isKindOfClass:[NSArray class]] && [list count]) raw = list;
+        // v3.4：空数组=用户删空了，以存档为准返回空，不回默认
+        if ([list isKindOfClass:[NSArray class]]) raw = list;
     }
     if (!raw) raw = PinDefaults();
     // 统一成可变字典；旧数据无 inWidget 字段 = 已添加到小组件
@@ -48,6 +49,7 @@ static void SaveActions(NSArray *list) {
     [g setObject:d forKey:kKey];
     [g synchronize];
     [[NSUserDefaults standardUserDefaults] setObject:d forKey:kKey];
+    [[NSUserDefaults standardUserDefaults] synchronize];
     // v1.9：WidgetCenter 是 Swift-only，ObjC 运行时调不到（旧写法从没生效，
     // 图标靠 15 分钟 timeline 兜底才变）。改调编入主 App 的 Swift helper
     // PinWidgetReloader.reloadAll，保存后小组件实时刷新。
@@ -281,7 +283,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.3 学 PIN：新增老式 Today 小组件，负一屏点按直接跳别的 App 不回主 App（iOS 17 以下有效，iOS 18 起系统移除老式 Today，27 机用桌面 WidgetKit 版转跳）。动作/排序/App Group 同步与桌面版共用。版本 3.3";
+    return @"v3.4 修删空回默认：删完动作小组件不再冒出默认 8 个，空就是空。负一屏 Today 直跳（iOS 17 以下）、桌面 WidgetKit 转跳照旧。版本 3.4";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
