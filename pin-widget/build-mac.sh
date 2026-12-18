@@ -8,6 +8,7 @@ xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc 
   src/main.m -o Payload/PinWidget.app/PinWidget \
   -framework UIKit -framework Foundation -framework WidgetKit
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -parse-as-library -application-extension \
+  -Xlinker -e -Xlinker _NSExtensionMain \
   src/Shared.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension
 cp src/Info.plist Payload/PinWidget.app/Info.plist
 cp widget/Info.plist Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Info.plist

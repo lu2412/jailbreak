@@ -58,12 +58,17 @@ struct PinWidgetView: View {
         let rows: [[PinAction]] = stride(from: 0, to: items.count, by: cols).map {
             Array(items[$0..<min($0 + cols, items.count)])
         }
-        VStack(spacing: 10) {
+        let content = VStack(spacing: 10) {
             ForEach(Array(rows.enumerated()), id: \.offset) { pair in
                 RowView(items: pair.element)
             }
         }
         .padding(12)
+        if #available(iOS 17.0, *) {
+            content.containerBackground(.fill.tertiary, for: .widget)
+        } else {
+            content
+        }
     }
 }
 
