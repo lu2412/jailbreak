@@ -1,16 +1,17 @@
-# 快捷跳转 v2.0
+# 快捷跳转 v2.1
 
 照 Pin 样式的小组件 URL 跳转：主 App 编辑动作（名称/URL Scheme/图标/颜色），桌面小组件图标网格点按跳转。
 
 - bundleId com.donk.pinwidget，小组件 com.donk.pinwidget.widget，App Group group.com.donk.pinwidget
-- 未签名 IPA，自己证书签装；签名时带上 PinWidget.entitlements 的 App Group 才能同步编辑（被去掉时小组件显示默认 8 个动作，App 内会提示）
+- IPA 已 ad-hoc 把 App Group entitlements 签进主 App 与小组件（v2.1，旧构建没签进包所以签名时被去掉）；自己证书签装时签名工具须保留 entitlements，不要清空权限
 - 默认动作：微信/支付宝/扫一扫/淘宝/抖音/小红书/设置/相机
 - 小组件小 4 个（2 列）、中 10 个（5 列）、大 20 个（5 列），图标 38pt
 - 「快捷跳转」小组件点按走 Link 转跳 pinwidget://（自定义 scheme 深链，闪浅色页一下）；v1.6 新增 iOS 27「快捷直跳」小组件：RunSystemShortcutIntent 系统直跳不闪，长按编辑小组件亲自选 App/快捷指令（系统限制，主 App 列表不能自动同步、图标显示名称）；v1.7 修 iOS 27 SDK 强制 UIScene 生命周期（v1.6 启动闪退）
-- 软件内显示版本 2.0
+- 软件内显示版本 2.1
 - 构建：GitHub Actions xcode-27 runner（iOS 27 SDK）跑 build-mac.sh，含 App Intents 元数据生成
 
 - v1.8：后台快照改显示列表（去遮罩/空白根视图）；自定义图标改 36pt 圆角小图标+小组件预览网格（照启动器样式）；直跳小组件排第一并标注推荐，旧 URL 小组件标注会闪
 - v1.9：修小组件实时刷新（WidgetCenter 是 Swift-only，旧 ObjC 运行时调用从没生效，改 Swift helper 编入主 App，保存即 reloadAllTimelines；App Group 未生效时状态行红字明示）；主 App 状态行查桌面实际小组件种类（旧 URL 会回主 App/直跳不闪一眼分清）；预览可编辑：下方列表点 + 添加到上方预览、长按预览拖动实时排序、编辑状态右上角 × 移除（inWidget 字段，旧数据兼容）
 - v2.0：UI 按 Corner Nook 重构（DESIGN.md + src/DesignTokens.h 统一 Token，参考图 https://stringers.io/styles/refs/corner-nook.jpg 因抓取无文本未直接查看，按 DESIGN.md 数值落地）：雾灰画布/无边框白面/墨色 hero 咬口嵌白胶囊/番茄点/SF Rounded/分离悬浮 dock（液态玻璃，26+ UIGlassEffect、以下 ultraThin）/深色 token；保留全部原有功能（直跳+URL 深链+自定义图标+预览编辑+/×/排序+实时刷新+状态行）。长按闪退双修：预览长按不再 reloadData 同帧拖动（可见 cell 显 ×+layoutIfNeeded+查返回值，拖动中不刷表）；构建不再把 appex 的 Metadata.appintents 拷进主 App（有元数据无代码，长按编辑/预览解析嫌疑），主 App 加签后自检（appex/元数据被签名丢弃明示）。直跳/URL 格子整格可点（点空白回主 App 是系统默认）。开源学法：Launcher/Plain Launcher 固定槽位+图标 override、Scripting 数组参数实证、flowflow 元数据配方（学方法不抄代码）
 - v2.0 追加：小组件展示顺序按 App 内排序（URL 小组件本就保序；直跳小组件按同名动作在 App 里的位置重排展示，未同名排后保原序），直跳图标参考 App 内同名动作的自定义图标/符号色（无同名用轮换底色+名称字）；跳转仍系统直跳。需 App Group 生效且 App 内动作名与所选 App 名一致才对得上
+- v2.1：干净液态 UI 重做（去过大黑 hero，紧凑玻璃头卡+蓝色强调；列表行卡改 PinCell layoutSubviews 按最终 bounds 算 frame，修 v2.0 白卡只剩右侧错位）；App Group 修复：新增 widget/PinWidgetExtension.entitlements，build-mac.sh ad-hoc 签名把 group.com.donk.pinwidget 签进 App+appex 并回读校验

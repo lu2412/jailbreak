@@ -88,6 +88,15 @@ python3 tools/make_icon.py Payload/PinWidget.app
 cp widget/Info.plist Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Info.plist
 printf 'APPL????' > Payload/PinWidget.app/PkgInfo
 chmod +x Payload/PinWidget.app/PinWidget Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension
+# v2.1 App Group：旧构建从没把 entitlements 签进包，IPA 里根本没有权限，
+# 签名工具无从保留（用户有证书权限也被去掉）。现在 ad-hoc 签名把
+# group.com.donk.pinwidget 分别签进主 App 与小组件扩展，签名工具保留
+# entitlements 重签即可生效；签完回读校验，丢了当场失败不发包。
+codesign --force --sign - --entitlements widget/PinWidgetExtension.entitlements Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex
+codesign --force --sign - --entitlements PinWidget.entitlements Payload/PinWidget.app
+codesign -d --entitlements :- Payload/PinWidget.app 2>/dev/null | grep -q group.com.donk.pinwidget
+codesign -d --entitlements :- Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex 2>/dev/null | grep -q group.com.donk.pinwidget
+echo "App Group entitlements embedded (app + appex)" 
 rm -f PinWidget.ipa
 zip -qr PinWidget.ipa Payload
 ls -lh PinWidget.ipa
