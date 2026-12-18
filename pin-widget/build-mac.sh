@@ -6,7 +6,7 @@ rm -rf Payload
 mkdir -p Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex
 xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc -O2 \
   src/main.m -o Payload/PinWidget.app/PinWidget \
-  -framework UIKit -framework Foundation -framework WidgetKit
+  -framework UIKit -framework Foundation -framework WidgetKit -framework QuartzCore
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
   src/Shared.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension
