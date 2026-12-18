@@ -32,13 +32,13 @@ static BOOL SignedEntitlementHasGroup(void) {
     void *h = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW);
     if (!h) return NO;
     typedef void *(*CreateFn)(void *);
-    typedef void *(*CopyFn)(void *, const char *, void **);
+    typedef void *(*CopyFn)(void *, CFStringRef, void **);
     CreateFn create = (CreateFn)dlsym(h, "SecTaskCreateFromSelf");
     CopyFn copy = (CopyFn)dlsym(h, "SecTaskCopyValueForEntitlement");
     if (!create || !copy) return NO;
     void *task = create(NULL);
     if (!task) return NO;
-    CFTypeRef v = (CFTypeRef)copy(task, "com.apple.security.application-groups", NULL);
+    CFTypeRef v = (CFTypeRef)copy(task, CFSTR("com.apple.security.application-groups"), NULL);
     BOOL ok = v && CFGetTypeID(v) == CFArrayGetTypeID() &&
               [(__bridge NSArray *)v containsObject:kGroup];
     if (v) CFRelease(v);
@@ -486,7 +486,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
     NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效，小组件只能显示默认动作、自定义图标不同步。包内附 PinWidget.entitlements 与签名说明：证书后台建 App Group group.com.donk.pinwidget 并勾进描述文件，签名保留 entitlements、不改 bundleId。\n";
-    return [warn stringByAppendingString:@"不闪直跳（iOS 27）：删掉桌面旧的「快捷跳转」小组件，添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。旧「快捷跳转」走 URL 转跳，会闪一下，只适合自定义深链和自定义图标；点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.3"];
+    return [warn stringByAppendingString:@"不闪直跳（iOS 27）：删掉桌面旧的「快捷跳转」小组件，添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。旧「快捷跳转」走 URL 转跳，会闪一下，只适合自定义深链和自定义图标；点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.4"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
