@@ -44,6 +44,31 @@ static UIColor *HexColor(NSString *hex) {
     return [UIColor colorWithRed:((v>>16)&0xff)/255.0 green:((v>>8)&0xff)/255.0 blue:(v&0xff)/255.0 alpha:1];
 }
 
+
+// 列表/预览小图标（照启动器样式）：36pt 圆角方块，自定义图裁进圆角，
+// SF Symbol 白字压彩色底。cell imageView 按图片尺寸排版，
+// 直接塞 120px 原图会撑满整行（v1.7 真机图），必须先缩到 36。
+static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(size,size), NO, 0);
+    CGRect r = CGRectMake(0,0,size,size);
+    [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:size*0.28] addClip];
+    if (a[@"icon"]) {
+        UIImage *img = [UIImage imageWithData:[[NSData alloc] initWithBase64EncodedString:a[@"icon"] options:0]];
+        if (img) { [img drawInRect:r]; }
+        else { [HexColor(a[@"color"]) setFill]; UIRectFill(r); }
+    } else {
+        [HexColor(a[@"color"]) setFill]; UIRectFill(r);
+        UIImage *sym = [UIImage systemImageNamed:a[@"symbol"] ?: @"app.fill"
+            withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:size*0.45 weight:UIImageSymbolWeightSemibold]];
+        sym = [sym imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+        CGSize ss = sym.size;
+        [sym drawInRect:CGRectMake((size-ss.width)/2,(size-ss.height)/2,ss.width,ss.height)];
+    }
+    UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return [out imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+
 @interface EditVC : UIViewController <UIImagePickerControllerDelegate, UINavigationControllerDelegate>
 @property (nonatomic, strong) NSMutableDictionary *action;
 @property (nonatomic, strong) NSArray *fields;
@@ -124,22 +149,51 @@ static UIColor *HexColor(NSString *hex) {
     self.actions = LoadActions();
     self.tableView.rowHeight = 60;
     self.tableView.backgroundColor = [UIColor colorWithRed:0.96 green:0.97 blue:0.99 alpha:1];
-    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,96)];
+    [self buildHeader];
+    self.navigationItem.rightBarButtonItems = @[
+        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)],
+        self.editButtonItem];
+}
+
+// 头部：渐变卡 + 小组件预览（照启动器第三图：预览网格在上、列表小图标在下）
+- (void)buildHeader {
+    CGFloat w = UIScreen.mainScreen.bounds.size.width;
+    NSInteger cols = 5;
+    NSInteger rows = (NSInteger)ceil(MIN((NSInteger)self.actions.count, 10) / (double)cols);
+    CGFloat previewH = rows > 0 ? (26 + rows * 66 + 12) : 0;
+    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,96 + previewH)];
     CAGradientLayer *g = [CAGradientLayer layer];
-    g.frame = CGRectMake(16,8,UIScreen.mainScreen.bounds.size.width-32,80);
+    g.frame = CGRectMake(16,8,w-32,80);
     g.colors = @[(id)[UIColor colorWithRed:0.35 green:0.35 blue:0.95 alpha:1].CGColor,(id)[UIColor colorWithRed:0.65 green:0.30 blue:0.95 alpha:1].CGColor];
     g.startPoint = CGPointMake(0,0); g.endPoint = CGPointMake(1,1); g.cornerRadius = 20;
     [hdr.layer addSublayer:g];
     UILabel *hl = [[UILabel alloc] initWithFrame:CGRectMake(36,24,300,28)];
     hl.text = @"快捷跳转"; hl.font = [UIFont boldSystemFontOfSize:22]; hl.textColor = UIColor.whiteColor;
     [hdr addSubview:hl];
-    UILabel *hs = [[UILabel alloc] initWithFrame:CGRectMake(36,54,300,20)];
-    hs.text = @"桌面小组件 · 点图标直达"; hs.font = [UIFont systemFontOfSize:13]; hs.textColor = [UIColor colorWithWhite:1 alpha:0.85];
+    UILabel *hs = [[UILabel alloc] initWithFrame:CGRectMake(36,54,320,20)];
+    hs.text = @"iOS 27 用「快捷直跳」小组件，点按不闪"; hs.font = [UIFont systemFontOfSize:13]; hs.textColor = [UIColor colorWithWhite:1 alpha:0.85];
     [hdr addSubview:hs];
+    if (rows > 0) {
+        UILabel *pl = [[UILabel alloc] initWithFrame:CGRectMake(20,100,w-40,20)];
+        pl.text = @"小组件预览"; pl.font = [UIFont systemFontOfSize:13]; pl.textColor = UIColor.grayColor;
+        [hdr addSubview:pl];
+        UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16,124,w-32,rows*66+12)];
+        card.backgroundColor = UIColor.whiteColor; card.layer.cornerRadius = 20;
+        [hdr addSubview:card];
+        CGFloat cellW = (w-32-24) / cols;
+        for (NSInteger i = 0; i < MIN((NSInteger)self.actions.count, 10); i++) {
+            NSDictionary *a = self.actions[i];
+            CGFloat x = 12 + (i % cols) * cellW, y = 10 + (i / cols) * 66;
+            UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(x+(cellW-44)/2,y,44,44)];
+            iv.image = PinIconImage(a, 44);
+            [card addSubview:iv];
+            UILabel *nl = [[UILabel alloc] initWithFrame:CGRectMake(x,y+46,cellW,16)];
+            nl.text = a[@"name"]; nl.font = [UIFont systemFontOfSize:11];
+            nl.textAlignment = NSTextAlignmentCenter; nl.textColor = UIColor.darkGrayColor;
+            [card addSubview:nl];
+        }
+    }
     self.tableView.tableHeaderView = hdr;
-    self.navigationItem.rightBarButtonItems = @[
-        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)],
-        self.editButtonItem];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
@@ -151,7 +205,7 @@ static UIColor *HexColor(NSString *hex) {
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
     NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效（签名工具去掉了），小组件只能显示默认动作，编辑不会同步。换带 App Group 的证书签可解决。\n";
-    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。iOS 27 直跳不闪：添加「快捷直跳」小组件，长按编辑选应用。版本 1.7"];
+    return [warn stringByAppendingString:@"不闪直跳（iOS 27）：删掉桌面旧的「快捷跳转」小组件，添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。旧「快捷跳转」走 URL 转跳，会闪一下，只适合自定义深链。版本 1.8"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -162,8 +216,7 @@ static UIColor *HexColor(NSString *hex) {
     NSDictionary *a = self.actions[ip.row];
     c.textLabel.text = a[@"name"];
     c.detailTextLabel.text = a[@"url"];
-    c.imageView.image = a[@"icon"] ? [UIImage imageWithData:[[NSData alloc] initWithBase64EncodedString:a[@"icon"] options:0]] : [UIImage systemImageNamed:a[@"symbol"] ?: @"app.fill"];
-    c.imageView.tintColor = HexColor(a[@"color"]);
+    c.imageView.image = PinIconImage(a, 36);
     c.accessoryType = UITableViewCellAccessoryDetailButton;
     return c;
 }
@@ -205,7 +258,7 @@ static UIColor *HexColor(NSString *hex) {
         if (!m[@"id"]) m[@"id"] = [NSUUID UUID].UUIDString;
         if (idx >= 0) ws.actions[idx] = m; else [ws.actions addObject:m];
         SaveActions(ws.actions);
-        [ws.tableView reloadData];
+        [ws buildHeader]; [ws.tableView reloadData];
     };
     [self.navigationController pushViewController:vc animated:YES];
 }
@@ -249,15 +302,10 @@ static UIColor *LaunchColor(void) {
     ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
 }
-// 退后台时盖启动图同色遮罩：小组件点按热启动时系统先露的快照是浅色空页，
-// 不露列表界面、也不黑（透明遮罩+根视图 alpha 0 会被渲染成黑，v1.4 实证）
-- (void)showCover {
-    if (!self.uiBuilt || self.coverView || !self.window) return;
-    self.coverView = [[UIView alloc] initWithFrame:self.window.bounds];
-    self.coverView.backgroundColor = LaunchColor();
-    self.coverView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.window addSubview:self.coverView];
-}
+// v1.8：不再盖遮罩。v1.5-v1.7 退后台盖浅色遮罩+冷启动空白根视图，
+// 后台快照全是白空页（用户图1）。快照就该是列表界面：UI 常建、退后台不盖，
+// 转跳闪的那一下露列表（旧小组件才走这条；直跳小组件不进主 App）。
+- (void)showCover { [self buildUI]; }
 - (void)hideCover {
     [self.coverView removeFromSuperview];
     self.coverView = nil;
@@ -337,11 +385,8 @@ static UIColor *LaunchColor(void) {
     ad.window = self.window;
     NSURL *u = options.URLContexts.anyObject.URL;
     if (u) {
-        // 冷启动转跳：不建列表界面，根视图刷启动图同色（透明=黑屏），
-        // 窗口露出来之前就先发起转跳，闪一下最短
-        UIViewController *blank = [[UIViewController alloc] init];
-        blank.view.backgroundColor = LaunchColor();
-        self.window.rootViewController = blank;
+        // 冷启动转跳：先建列表界面（后台快照显示列表，不再白屏），再立即转跳
+        [ad buildUI];
         [ad handleJumpURL:u];
         [self.window makeKeyAndVisible];
     } else {

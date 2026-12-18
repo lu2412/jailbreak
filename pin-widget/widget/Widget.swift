@@ -111,7 +111,7 @@ struct PinWidget: Widget {
         StaticConfiguration(kind: "PinWidget", provider: Provider()) { (entry: Entry) in
             PinWidgetView(entry: entry)
         }
-        .configurationDisplayName("快捷跳转")
+        .configurationDisplayName("快捷跳转（URL转跳·会闪）")
         .description("点图标按 URL 跳转 App")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
@@ -228,7 +228,7 @@ struct DirectWidget: Widget {
                                provider: DirectProvider()) { entry in
             DirectWidgetView(entry: entry)
         }
-        .configurationDisplayName("快捷直跳")
+        .configurationDisplayName("快捷直跳（推荐·不闪）")
         .description("iOS 27 直跳不闪：长按编辑小组件选 App/快捷指令")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
@@ -237,9 +237,11 @@ struct DirectWidget: Widget {
 @main
 struct PinWidgetBundle: WidgetBundle {
     var body: some Widget {
-        PinWidget()
+        // v1.8：直跳排第一，添加小组件时默认先看到不闪的那个；
+        // 用户桌面旧的「快捷跳转」仍会回 App 转跳，需删掉换直跳
         if #available(iOS 27.0, *) {
             DirectWidget()
         }
+        PinWidget()
     }
 }
