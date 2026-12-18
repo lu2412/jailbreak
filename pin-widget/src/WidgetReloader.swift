@@ -13,6 +13,15 @@ final class PinWidgetReloader: NSObject {
         }
     }
 
+    // v3.14：只刷 URL 网格这一种。reloadAllTimelines 把直跳小组件也
+    // 一起刷，白耗系统给的刷新预算（预算耗尽后保存也不再实时刷新，
+    // 只能等 timeline 兜底——用户报新增跳转没同步的主因之一）。
+    @objc class func reloadKind() {
+        if #available(iOS 14.0, *) {
+            WidgetCenter.shared.reloadTimelines(ofKind: "PinWidget")
+        }
+    }
+
     // 查桌面实际放的是哪种小组件（kind 列表），主 App 显示给用户：
     // PinWidget=旧 URL 小组件（回主 App 转跳·会闪），
     // PinWidgetDirect=iOS 27 直跳（不闪）。用户报「还回主 App」时

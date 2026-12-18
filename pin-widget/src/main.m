@@ -78,6 +78,34 @@ static NSString *const kKeyV2 = @"pin_actions_v2";
 // 存档并缓存进自己沙盒，不依赖 App Group 权限；③小组件无存档显示
 // 添加提示、永不回默认，placeholder 也不再给默认。
 static NSData *gEnvelopeData = nil;
+// v3.14 同步定责：旧版每次打开/回前台/保存都 reloadAllTimelines，
+// 系统刷新预算被无谓刷新耗尽后，真正新增/添加时 reload 被系统忽略，
+// 小组件只能等 30 分钟 timeline 兜底；且 timeline 真跑时主 App 多半
+// 已被挂起、127.0.0.1 同步口连不上，只能读旧缓存（只剩一个淘宝）。
+// 修法：内容没变不重写 ts 不 reload；变了才定向 reload 一种 kind；
+// 退后台时若新存档还没被小组件取走，再 reload 一次并后台保活同步口。
+static NSString *gLastReloadJSON = nil;   // 最近一次 reload 的动作 JSON
+static NSString *gLastServedJSON = nil;   // 同步口最近一次发出的动作 JSON
+static UIBackgroundTaskIdentifier gSyncBG = 0;
+static NSString *CanonicalJSON(id obj) {
+    NSData *d = [NSJSONSerialization dataWithJSONObject:obj
+        options:NSJSONWritingSortedKeys error:nil];
+    return d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+}
+static void PinReloadWidget(void) {
+    Class reloader = NSClassFromString(@"PinWidgetReloader");
+    if ([reloader respondsToSelector:@selector(reloadKind)])
+        [reloader performSelector:@selector(reloadKind)];
+    else if ([reloader respondsToSelector:@selector(reloadAll)])
+        [reloader performSelector:@selector(reloadAll)];
+}
+static void PinKeepAliveForSync(void) {
+    if (gSyncBG) { [[UIApplication sharedApplication] endBackgroundTask:gSyncBG]; gSyncBG = 0; }
+    // 不自己掐 20 秒，让系统给满后台时间（约 30 秒），等小组件来取
+    gSyncBG = [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"PinSync" expirationHandler:^{
+        [[UIApplication sharedApplication] endBackgroundTask:gSyncBG]; gSyncBG = 0;
+    }];
+}
 static NSDictionary *ParseEnvelope(NSData *d) {
     if (!d) return nil;
     id o = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
@@ -90,7 +118,10 @@ static NSURL *GroupFileURL(void) {
     NSURL *c = [[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:kGroup];
     return c ? [c URLByAppendingPathComponent:@"pin_actions_v2.json"] : nil;
 }
-// 本机同步口：只绑 127.0.0.1，外网进不来；回当前信封 JSON
+// 本机同步口：只绑 127.0.0.1，外网进不来；回当前信封 JSON。
+// v3.14：每连接一线程（旧版单线程 accept 循环，一个慢连接堵住后面
+// 全部请求，小组件 timeline 超时只能读旧缓存），记录发出内容供
+// 退后台判断新存档是否已被取走。
 static void StartSyncServer(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -102,21 +133,31 @@ static void StartSyncServer(void) {
             struct sockaddr_in addr = {0};
             addr.sin_family = AF_INET; addr.sin_port = htons(18923);
             addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 4) != 0) { close(fd); return; }
+            if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 16) != 0) { close(fd); return; }
             for (;;) {
                 int c = accept(fd, NULL, NULL);
                 if (c < 0) continue;
-                struct timeval tv = {2, 0};
-                setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-                char buf[1024]; (void)recv(c, buf, sizeof(buf), 0);
-                NSData *body = gEnvelopeData;
-                NSString *head = body
-                    ? [NSString stringWithFormat:@"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n", (unsigned long)body.length]
-                    : @"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                NSData *hd = [head dataUsingEncoding:NSUTF8StringEncoding];
-                (void)send(c, hd.bytes, hd.length, 0);
-                if (body) (void)send(c, body.bytes, body.length, 0);
-                close(c);
+                [NSThread detachNewThreadWithBlock:^{
+                    struct timeval tv = {1, 0};
+                    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+                    setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+                    char buf[2048]; (void)recv(c, buf, sizeof(buf), 0);
+                    NSData *body = nil;
+                    @synchronized ([NSUserDefaults class]) { body = gEnvelopeData; }
+                    NSString *head = body
+                        ? [NSString stringWithFormat:@"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n", (unsigned long)body.length]
+                        : @"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    NSData *hd = [head dataUsingEncoding:NSUTF8StringEncoding];
+                    (void)send(c, hd.bytes, hd.length, 0);
+                    if (body) {
+                        (void)send(c, body.bytes, body.length, 0);
+                        NSDictionary *e = ParseEnvelope(body);
+                        if (e) @synchronized ([NSUserDefaults class]) {
+                            gLastServedJSON = CanonicalJSON(e[@"actions"]);
+                        }
+                    }
+                    close(c);
+                }];
             }
         }];
     });
@@ -159,9 +200,16 @@ static NSMutableArray *LoadActions(void) {
         [std setBool:YES forKey:@"pin_presets_v313"]; [std synchronize];
     }
     NSMutableArray *sel = [NSMutableArray array], *unsel = [NSMutableArray array];
+    NSMutableSet *seenIDs = [NSMutableSet set];
     for (NSDictionary *a in raw) {
         if (![a isKindOfClass:[NSDictionary class]]) continue;
         NSMutableDictionary *m = [a mutableCopy];
+        // v3.14：id 缺失/重复当场修复——重复 id 让小组件 SwiftUI
+        // ForEach 复用错位（淘宝格子显示微信图标）
+        if (![m[@"id"] isKindOfClass:[NSString class]] || ![m[@"id"] length] ||
+            [seenIDs containsObject:m[@"id"]])
+            m[@"id"] = [NSUUID UUID].UUIDString;
+        [seenIDs addObject:m[@"id"]];
         if (!m[@"inWidget"]) m[@"inWidget"] = @YES;
         [m[@"inWidget"] boolValue] ? [sel addObject:m] : [unsel addObject:m];
     }
@@ -169,35 +217,58 @@ static NSMutableArray *LoadActions(void) {
     return sel;
 }
 static void SaveActions(NSArray *list) {
-    double ts = [NSDate date].timeIntervalSince1970;
+    // id 唯一化（编辑/新增路径也走这里，一处兜底）
+    NSMutableSet *seenIDs = [NSMutableSet set];
+    for (id a in list) {
+        if (![a isKindOfClass:[NSMutableDictionary class]]) continue;
+        if (![a[@"id"] isKindOfClass:[NSString class]] || ![a[@"id"] length] ||
+            [seenIDs containsObject:a[@"id"]])
+            a[@"id"] = [NSUUID UUID].UUIDString;
+        [seenIDs addObject:a[@"id"]];
+    }
+    NSString *json = CanonicalJSON(list);
+    NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
+    NSDictionary *stored = ParseEnvelope([std dataForKey:kKeyV2]);
+    BOOL changed = !stored || ![CanonicalJSON(stored[@"actions"]) isEqualToString:json];
+    // 内容没变：不 bump ts、不 reload（省系统刷新预算，v3.14 定责见上），
+    // 只把三通道与同步口补齐到同一份信封
+    double ts = changed ? [NSDate date].timeIntervalSince1970
+                        : [stored[@"ts"] doubleValue];
+    if (ts <= 0) ts = [NSDate date].timeIntervalSince1970;
     NSData *env = [NSJSONSerialization dataWithJSONObject:@{@"ts": @(ts), @"actions": list} options:0 error:nil];
     NSData *legacy = [NSJSONSerialization dataWithJSONObject:list options:0 error:nil];
-    gEnvelopeData = env;
+    @synchronized ([NSUserDefaults class]) { gEnvelopeData = env; }
     NSUserDefaults *g = GroupDefaults();
     [g setObject:env forKey:kKeyV2]; [g setObject:legacy forKey:kKey]; [g synchronize];
     NSURL *f = GroupFileURL(); if (f) [env writeToURL:f atomically:YES];
-    NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
     [std setObject:env forKey:kKeyV2]; [std setObject:legacy forKey:kKey]; [std synchronize];
     StartSyncServer();
-    // 保存后留一小段后台时间，让小组件刷新时能连上本机同步口取新存档
-    static UIBackgroundTaskIdentifier bg; // 0=无，UIBackgroundTaskInvalid 非编译期常量不能作静态初值
-    if (bg) { [[UIApplication sharedApplication] endBackgroundTask:bg]; bg = 0; }
-    bg = [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"PinSync" expirationHandler:^{
-        [[UIApplication sharedApplication] endBackgroundTask:bg]; bg = 0;
-    }];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (bg) { [[UIApplication sharedApplication] endBackgroundTask:bg]; bg = 0; }
-    });
-    Class reloader = NSClassFromString(@"PinWidgetReloader");
-    if ([reloader respondsToSelector:@selector(reloadAll)])
-        [reloader performSelector:@selector(reloadAll)];
+    if (changed) {
+        PinKeepAliveForSync();
+        gLastReloadJSON = json;
+        PinReloadWidget();
+    }
 }
-// 回前台：开同步口 + 刷小组件（装新版后不用改动作，小组件立刻认新存档）
+// 回前台：开同步口；新存档还没被小组件取走才 reload（不白耗预算）。
+// 同步口信封为空（冷启动转跳没建 UI）时从 standard 补上能发。
 static void PinSyncForeground(void) {
     StartSyncServer();
-    Class reloader = NSClassFromString(@"PinWidgetReloader");
-    if ([reloader respondsToSelector:@selector(reloadAll)])
-        [reloader performSelector:@selector(reloadAll)];
+    @synchronized ([NSUserDefaults class]) {
+        if (!gEnvelopeData)
+            gEnvelopeData = [[NSUserDefaults standardUserDefaults] dataForKey:kKeyV2];
+    }
+    if (gLastReloadJSON && ![gLastReloadJSON isEqualToString:gLastServedJSON]) {
+        PinKeepAliveForSync();
+        PinReloadWidget();
+    }
+}
+// 退后台（用户添加完滑回桌面看小组件的时刻）：新存档没被取走就
+// 再 reload 一次 + 后台保活同步口，让 timeline 这时能直连取到最新。
+static void PinSyncBackground(void) {
+    if (!gLastReloadJSON || [gLastReloadJSON isEqualToString:gLastServedJSON]) return;
+    StartSyncServer();
+    PinKeepAliveForSync();
+    PinReloadWidget();
 }
 static UIColor *HexColor(NSString *hex) {
     unsigned v = 0;
@@ -417,14 +488,14 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
-    return s == 0 ? (NSInteger)self.actions.count : 1;
+    return s == 0 ? (NSInteger)self.actions.count : 2;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
     return s == 0 ? @"全部动作（绿色 + 添加到小组件，绿色 ✓ 点按移除）" : nil;
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.13：新增 10 条预设（文件/邮箱/备忘录/淘宝/京东/记账/sg/快捷指令/alook/抖音，绿色 + 添加）；转跳无感化——点小组件 scheme 动作时不再先建列表界面，拿到目标立刻跳，界面推迟到确认不是转跳才建，启动底色跟随深浅色。系统启动快照不透明，纯透明做不到，仍可能有一瞬同色底。版本 3.13";
+    return @"v3.14：修小组件不同步——内容变了才定向刷新（旧版无谓刷新耗尽系统预算，新增/添加后小组件不跟）、退后台再刷一次并保活同步口、小组件直连取最新改短超时、图标不再串位；新增「已安装」入口试读已装 App 一键添加。版本 3.14";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -432,8 +503,12 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     c.detailTextLabel.font = [UIFont systemFontOfSize:12]; c.detailTextLabel.textColor = CNCNSecondary();
     c.indentationWidth = 12; c.indentationLevel = 1;
     if (ip.section == 1) {
-        c.textLabel.text = @"添加动作"; c.detailTextLabel.text = nil; c.imageView.image = [UIImage systemImageNamed:@"plus.circle.fill"];
-        c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryNone;
+        if (ip.row == 0) {
+            c.textLabel.text = @"添加动作"; c.detailTextLabel.text = nil; c.imageView.image = [UIImage systemImageNamed:@"plus.circle.fill"];
+        } else {
+            c.textLabel.text = @"已安装"; c.detailTextLabel.text = @"读已装 App，点按一键添加"; c.imageView.image = [UIImage systemImageNamed:@"square.grid.2x2.fill"];
+        }
+        c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return c;
     }
     NSDictionary *a = self.actions[ip.row];
@@ -470,7 +545,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [t deselectRowAtIndexPath:ip animated:YES];
-    if (ip.section == 1) { [self add]; return; }
+    if (ip.section == 1) { ip.row == 0 ? [self add] : [self showInstalled]; return; }
     NSURL *u = [NSURL URLWithString:self.actions[ip.row][@"url"]];
     if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
         if (!ok) {
@@ -497,6 +572,22 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     }
 }
 - (void)add { [self editIndex:-1]; }
+- (void)showInstalled {
+    Class cls = NSClassFromString(@"InstalledVC");
+    UIViewController *vc = [[cls alloc] initWithStyle:UITableViewStylePlain];
+    __weak typeof(self) ws = self;
+    void (^cb)(NSDictionary *) = ^(NSDictionary *a) {
+        for (NSDictionary *e in ws.actions)
+            if ([e[@"url"] isEqualToString:a[@"url"]]) return; // 已有不重复加
+        NSMutableDictionary *m = [a mutableCopy];
+        if (!m[@"id"]) m[@"id"] = [NSUUID UUID].UUIDString;
+        [ws.actions addObject:m];
+        SaveActions(ws.actions);
+        [ws.tableView reloadData];
+    };
+    [vc setValue:cb forKey:@"onPick"];
+    [self.navigationController pushViewController:vc animated:YES];
+}
 - (void)editIndex:(NSInteger)idx {
     EditVC *vc = [[EditVC alloc] init];
     vc.action = idx >= 0 ? [self.actions[idx] mutableCopy] : [@{@"name":@"",@"url":@"",@"symbol":@"app.fill",@"color":@"007AFF",@"inWidget":@YES} mutableCopy];
@@ -510,6 +601,105 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         [ws buildHeader]; [ws buildDock]; [ws.tableView reloadData];
     };
     [self.navigationController pushViewController:vc animated:YES];
+}
+@end
+
+
+// v3.14 已安装列表（用户令试私有接口）：纯运行时反射
+// LSApplicationWorkspace，不把私有符号写进链接表；沙盒拦/返回空
+// 就明示读不到，不闪退。点按一键加成动作：scheme 能取到就取，
+// 取不到存 bundleId 占位并在副标题/弹窗说明需改 URL。
+@interface InstalledVC : UITableViewController
+@property (nonatomic, strong) NSArray *apps; // @{name,bundleId,url}
+@property (nonatomic, copy) void (^onPick)(NSDictionary *);
+@end
+@implementation InstalledVC
+- (id)safe:(id)obj key:(NSString *)key {
+    if (!obj || !key) return nil;
+    @try {
+        SEL sel = NSSelectorFromString(key);
+        if ([obj respondsToSelector:sel]) return [obj performSelector:sel];
+        return [obj valueForKey:key];
+    } @catch (__unused NSException *e) { return nil; }
+}
+- (NSString *)schemeOf:(id)proxy {
+    // 依次试：urlSchemes 数组 / infoDictionary 的 CFBundleURLTypes
+    id schemes = [self safe:proxy key:@"urlSchemes"];
+    if ([schemes isKindOfClass:[NSArray class]] && [schemes count] &&
+        [schemes[0] isKindOfClass:[NSString class]] && [schemes[0] length])
+        return schemes[0];
+    id info = [self safe:proxy key:@"infoDictionary"];
+    if ([info isKindOfClass:[NSDictionary class]]) {
+        for (id t in info[@"CFBundleURLTypes"] ?: @[]) {
+            if (![t isKindOfClass:[NSDictionary class]]) continue;
+            for (id sc in t[@"CFBundleURLSchemes"] ?: @[])
+                if ([sc isKindOfClass:[NSString class]] && [sc length]) return sc;
+        }
+    }
+    return nil;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"已安装";
+    self.tableView.backgroundColor = CNCNCanvas();
+    NSMutableArray *out = [NSMutableArray array];
+    @try {
+        Class wsCls = NSClassFromString(@"LSApplicationWorkspace");
+        id ws = wsCls ? [self safe:wsCls key:@"defaultWorkspace"] : nil;
+        id all = [self safe:ws key:@"allApplications"];
+        if (![all isKindOfClass:[NSArray class]] || ![all count])
+            all = [self safe:ws key:@"allInstalledApplications"];
+        NSString *own = [NSBundle mainBundle].bundleIdentifier;
+        if ([all isKindOfClass:[NSArray class]]) {
+            for (id proxy in all) {
+                NSString *bid = [self safe:proxy key:@"bundleIdentifier"];
+                if (![bid isKindOfClass:[NSString class]] || ![bid length]) continue;
+                if ([bid isEqualToString:own]) continue;
+                NSString *name = [self safe:proxy key:@"localizedName"];
+                if (![name isKindOfClass:[NSString class]] || ![name length]) name = bid;
+                NSString *scheme = [self schemeOf:proxy];
+                [out addObject:@{@"name": name, @"bundleId": bid,
+                                 @"url": scheme ? [scheme stringByAppendingString:@"://"] : bid,
+                                 @"hasScheme": @(scheme != nil)}];
+            }
+        }
+    } @catch (__unused NSException *e) { [out removeAllObjects]; }
+    [out sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        return [a[@"name"] localizedCompare:b[@"name"]];
+    }];
+    self.apps = out;
+    if (!out.count) {
+        UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(24, 0, self.view.bounds.size.width - 48, 120)];
+        l.numberOfLines = 0; l.textAlignment = NSTextAlignmentCenter;
+        l.font = [UIFont systemFontOfSize:14]; l.textColor = CNCNSecondary();
+        l.text = @"读不到已装 App\n（系统沙盒拦了私有接口，普通签名读不到；越狱/特殊签名才可能读到）";
+        self.tableView.tableHeaderView = l;
+    }
+}
+- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return (NSInteger)self.apps.count; }
+- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"app"] ?:
+        [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"app"];
+    NSDictionary *a = self.apps[ip.row];
+    c.textLabel.text = a[@"name"]; c.textLabel.textColor = CNCNInk();
+    c.detailTextLabel.text = [a[@"hasScheme"] boolValue] ? a[@"url"]
+        : [NSString stringWithFormat:@"%@（没取到 scheme，添加后需改 URL）", a[@"bundleId"]];
+    c.detailTextLabel.textColor = CNCNSecondary();
+    c.imageView.image = [UIImage systemImageNamed:@"app.fill"];
+    c.accessoryType = UITableViewCellAccessoryNone;
+    return c;
+}
+- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [t deselectRowAtIndexPath:ip animated:YES];
+    NSDictionary *a = self.apps[ip.row];
+    if (self.onPick) self.onPick(@{@"name": a[@"name"], @"url": a[@"url"],
+        @"symbol": @"app.fill", @"color": @"8E8E93", @"inWidget": @YES});
+    NSString *msg = [a[@"hasScheme"] boolValue]
+        ? [NSString stringWithFormat:@"「%@」已添加到动作列表并进小组件", a[@"name"]]
+        : [NSString stringWithFormat:@"「%@」已添加，但没取到 scheme，URL 先用 bundleId 占位，去列表点 ⓘ 改成它的 URL 才能跳", a[@"name"]];
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"已添加" message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:ac animated:YES completion:nil];
 }
 @end
 
@@ -673,6 +863,8 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 }
 // 退后台什么都不做：不建 UI、不盖遮罩（快照保持原样，手动切回不白屏）
 - (void)sceneWillResignActive:(UIScene *)scene {}
+// 真退后台才做同步收尾（添加完滑回桌面看小组件）：不碰界面/遮罩
+- (void)sceneDidEnterBackground:(UIScene *)scene { PinSyncBackground(); }
 // 同步刷小组件已挪进 handleDidBecomeActive 的非转跳分支，转跳时不抢跑
 - (void)sceneDidBecomeActive:(UIScene *)scene { [[self appDelegate] handleDidBecomeActive]; }
 @end

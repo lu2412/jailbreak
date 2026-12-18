@@ -8,6 +8,10 @@
 // 是可选协议，系统按 selector 认方法；widgetLargestAvailableDisplayMode
 // 用自声明 category + weak link NotificationCenter，运行时照常生效。
 #import <UIKit/UIKit.h>
+#import <sys/socket.h>
+#import <netinet/in.h>
+#import <arpa/inet.h>
+#import <unistd.h>
 
 typedef NS_ENUM(NSUInteger, PinNCUpdateResult) {
     PinNCUpdateResultNewData = 0,
@@ -53,21 +57,36 @@ static UIColor *PinHexColor(NSString *hex) {
     return nil;
 }
 - (void)fetchLocal {
-    NSURL *url = [NSURL URLWithString:@"http://127.0.0.1:18923/actions"];
-    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
-    req.timeoutInterval = 1.2;
-    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-    __block NSData *got = nil;
-    [[[NSURLSession sharedSession] dataTaskWithRequest:req
-        completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
-            got = data; dispatch_semaphore_signal(sem);
-        }] resume];
-    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)));
+    // v3.14 裸 socket 短超时 0.8s（同桌面小组件），连不上用缓存
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return;
+    struct timeval tv = {0, 800000};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET; addr.sin_port = htons(18923);
+    addr.sin_addr.s_addr = inet_addr("127.0.0.1");
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) { close(fd); return; }
+    const char *req = "GET /actions HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    (void)send(fd, req, strlen(req), 0);
+    NSMutableData *data = [NSMutableData data];
+    char buf[16384]; ssize_t n;
+    while ((n = recv(fd, buf, sizeof(buf), 0)) > 0) {
+        [data appendBytes:buf length:(NSUInteger)n];
+        if (data.length > 4000000) break;
+    }
+    close(fd);
+    NSRange sep = [data rangeOfData:[@"\r\n\r\n" dataUsingEncoding:NSUTF8StringEncoding]
+                            options:0 range:NSMakeRange(0, data.length)];
+    if (sep.location == NSNotFound) return;
+    NSData *got = [data subdataWithRange:NSMakeRange(NSMaxRange(sep), data.length - NSMaxRange(sep))];
     NSDictionary *e = [self parseEnvelope:got];
     if (!e) return;
     NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
-    NSDictionary *cur = [self parseEnvelope:[std dataForKey:@"pin_actions_v2"]];
-    if (!cur || [e[@"ts"] doubleValue] > [cur[@"ts"] doubleValue]) {
+    NSData *curData = [std dataForKey:@"pin_actions_v2"];
+    NSDictionary *cur = [self parseEnvelope:curData];
+    if (!cur || [e[@"ts"] doubleValue] > [cur[@"ts"] doubleValue] ||
+        ([e[@"ts"] doubleValue] == [cur[@"ts"] doubleValue] && ![got isEqualToData:curData])) {
         [std setObject:got forKey:@"pin_actions_v2"];
         [std synchronize];
     }

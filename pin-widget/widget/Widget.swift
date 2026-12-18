@@ -55,13 +55,13 @@ struct PinProvider: TimelineProvider {
         PinEntry(date: Date(), actions: PinStore.load(fetch: false)) // v3.5 placeholder 不给默认，防旧快照冒默认 8 个
     }
     func getSnapshot(in context: Context, completion: @escaping (PinEntry) -> Void) {
-        completion(PinEntry(date: Date(), actions: PinStore.load(fetch: false)))
+        completion(PinEntry(date: Date(), actions: PinStore.load())) // v3.14 snapshot 也直连取最新
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<PinEntry>) -> Void) {
-        // 保存时主 App reloadAllTimelines 实时刷新；30 分钟兜底重渲染
+        // 保存时主 App 定向 reload 实时刷新；10 分钟兜底重渲染（v3.14，旧 30 分钟太久）
         let entry = PinEntry(date: Date(), actions: PinStore.load())
         completion(Timeline(entries: [entry],
-                            policy: .after(Date().addingTimeInterval(1800))))
+                            policy: .after(Date().addingTimeInterval(600))))
     }
 }
 
@@ -157,8 +157,9 @@ struct PinWidgetView: View {
                 VStack(spacing: 12) {
                     ForEach(Array(rowList.enumerated()), id: \.offset) { pair in
                         HStack(spacing: 12) {
-                            ForEach(pair.element) { a in
-                                cell(a)
+                            // v3.14：按位置作 identity，id 重复也不串图标
+                            ForEach(Array(pair.element.enumerated()), id: \.offset) { item in
+                                cell(item.element)
                             }
                             if pair.element.count < colCount {
                                 ForEach(0..<(colCount - pair.element.count), id: \.self) { _ in

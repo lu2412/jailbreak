@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 struct PinAction: Codable, Identifiable, Equatable {
     var id: String = UUID().uuidString
@@ -9,6 +10,27 @@ struct PinAction: Codable, Identifiable, Equatable {
     var icon: String? = nil
     // v1.9：是否已添加到小组件（预览上方）。旧数据无此字段=nil=已添加，兼容
     var inWidget: Bool? = nil
+
+    // v3.14：容错解码。旧版合成 Codable 只要一条动作缺 id/symbol/color
+    // 字段，整份信封解码失败，小组件就回退到更旧的缓存存档（只剩
+    // 一个淘宝就是这种旧状态）。缺字段给默认值，一条坏不拖垮整档。
+    enum CodingKeys: String, CodingKey { case id, name, url, symbol, color, icon, inWidget }
+    init(id: String = UUID().uuidString, name: String, url: String,
+         symbol: String, color: String, icon: String? = nil, inWidget: Bool? = nil) {
+        self.id = id; self.name = name; self.url = url
+        self.symbol = symbol; self.color = color; self.icon = icon; self.inWidget = inWidget
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        if id.isEmpty { id = UUID().uuidString }
+        name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        url = (try? c.decode(String.self, forKey: .url)) ?? ""
+        symbol = (try? c.decode(String.self, forKey: .symbol)) ?? "app.fill"
+        color = (try? c.decode(String.self, forKey: .color)) ?? "007AFF"
+        icon = try? c.decodeIfPresent(String.self, forKey: .icon)
+        inWidget = try? c.decodeIfPresent(Bool.self, forKey: .inWidget)
+    }
 }
 
 enum PinStore {
@@ -52,17 +74,46 @@ enum PinStore {
         guard let c = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) else { return nil }
         return try? Data(contentsOf: c.appendingPathComponent("pin_actions_v2.json"))
     }
+    // v3.14：直连同步口改裸 socket 短超时（0.8s）。旧版 URLSession
+    // 同步等 2s，timeline 预算内经常等不到就被系统收掉、只能读旧缓存；
+    // 裸 socket 无 ATS/会话开销，主 App 在前台或后台保活期内必达，
+    // 连不上立刻失败用缓存，不拖 timeline。
     static func fetchLocal() {
-        guard let url = URL(string: "http://127.0.0.1:18923/actions") else { return }
-        var req = URLRequest(url: url); req.timeoutInterval = 1.5
-        let sem = DispatchSemaphore(value: 0)
-        var got: Data? = nil
-        URLSession.shared.dataTask(with: req) { data, _, _ in got = data; sem.signal() }.resume()
-        _ = sem.wait(timeout: .now() + 2)
-        guard let e = parse(got) else { return }
-        let cur = parse(UserDefaults.standard.data(forKey: keyV2))
-        if cur == nil || e.ts > cur!.ts {
-            UserDefaults.standard.set(got, forKey: keyV2)
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        if fd < 0 { return }
+        defer { close(fd) }
+        var tv = timeval(tv_sec: 0, tv_usec: 800_000)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(18923).bigEndian
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let ok = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        if ok != 0 { return }
+        let req = "GET /actions HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        _ = req.withCString { send(fd, $0, strlen($0), 0) }
+        var data = Data()
+        var buf = [UInt8](repeating: 0, count: 16384)
+        while true {
+            let n = recv(fd, &buf, buf.count, 0)
+            if n <= 0 { break }
+            data.append(buf, count: n)
+            if data.count > 4_000_000 { break }
+        }
+        guard let sep = data.range(of: Data("\r\n\r\n".utf8)) else { return }
+        let body = data.subdata(in: sep.upperBound..<data.count)
+        guard let e = parse(body) else { return }
+        let curData = UserDefaults.standard.data(forKey: keyV2)
+        let cur = parse(curData)
+        // 同 ts 但内容不同也更新（旧版无变化也重写 ts 的遗留）
+        if cur == nil || e.ts > cur!.ts || (e.ts == cur!.ts && body != curData) {
+            UserDefaults.standard.set(body, forKey: keyV2)
+            UserDefaults.standard.synchronize()
         }
     }
     static func loadAll(fetch: Bool = true) -> [PinAction] {
@@ -79,7 +130,15 @@ enum PinStore {
         return best?.actions ?? []
     }
     static func load(fetch: Bool = true) -> [PinAction] {
-        return loadAll(fetch: fetch).filter { $0.inWidget != false }
+        var seen = Set<String>()
+        return loadAll(fetch: fetch).filter { $0.inWidget != false }.map { a in
+            // v3.14：id 重复会让 SwiftUI ForEach 复用错位（淘宝显示
+            // 微信图标）。内存里把重复 id 唯一化，图标只认动作自身字段。
+            var a = a
+            if seen.contains(a.id) { a.id = a.id + "-" + UUID().uuidString }
+            seen.insert(a.id)
+            return a
+        }
     }
 
     static func save(_ list: [PinAction]) {
