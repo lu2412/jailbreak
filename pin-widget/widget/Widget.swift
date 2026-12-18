@@ -157,9 +157,10 @@ struct PinWidgetView: View {
                 VStack(spacing: 12) {
                     ForEach(Array(rowList.enumerated()), id: \.offset) { pair in
                         HStack(spacing: 12) {
-                            // v3.14：按位置作 identity，id 重复也不串图标
-                            ForEach(Array(pair.element.enumerated()), id: \.offset) { item in
-                                cell(item.element)
+                            // v3.15：按动作 id 作 identity（load 已唯一化），
+                            // 列表变化时不复用旧格子，图标不串位
+                            ForEach(pair.element) { a in
+                                cell(a).id("\(a.id)-\(a.icon?.count ?? 0)-\(a.name)")
                             }
                             if pair.element.count < colCount {
                                 ForEach(0..<(colCount - pair.element.count), id: \.self) { _ in

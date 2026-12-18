@@ -56,17 +56,17 @@ static UIColor *PinHexColor(NSString *hex) {
     if ([o isKindOfClass:[NSArray class]]) return @{@"ts": @0, @"actions": o};
     return nil;
 }
-- (void)fetchLocal {
+- (NSDictionary *)fetchLocal {
     // v3.14 裸 socket 短超时 0.8s（同桌面小组件），连不上用缓存
     int fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) return;
+    if (fd < 0) return nil;
     struct timeval tv = {0, 800000};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET; addr.sin_port = htons(18923);
     addr.sin_addr.s_addr = inet_addr("127.0.0.1");
-    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) { close(fd); return; }
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) { close(fd); return nil; }
     const char *req = "GET /actions HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
     (void)send(fd, req, strlen(req), 0);
     NSMutableData *data = [NSMutableData data];
@@ -78,21 +78,29 @@ static UIColor *PinHexColor(NSString *hex) {
     close(fd);
     NSRange sep = [data rangeOfData:[@"\r\n\r\n" dataUsingEncoding:NSUTF8StringEncoding]
                             options:0 range:NSMakeRange(0, data.length)];
-    if (sep.location == NSNotFound) return;
+    if (sep.location == NSNotFound) return nil;
     NSData *got = [data subdataWithRange:NSMakeRange(NSMaxRange(sep), data.length - NSMaxRange(sep))];
     NSDictionary *e = [self parseEnvelope:got];
-    if (!e) return;
+    if (!e) return nil;
+    // v3.15：直连取到即主 App 真值，无条件缓存采用，不比 ts
+    // （旧缓存 ts 更大时 v3.14 丢新存档，小组件只剩旧状态）
     NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
-    NSData *curData = [std dataForKey:@"pin_actions_v2"];
-    NSDictionary *cur = [self parseEnvelope:curData];
-    if (!cur || [e[@"ts"] doubleValue] > [cur[@"ts"] doubleValue] ||
-        ([e[@"ts"] doubleValue] == [cur[@"ts"] doubleValue] && ![got isEqualToData:curData])) {
-        [std setObject:got forKey:@"pin_actions_v2"];
-        [std synchronize];
-    }
+    [std setObject:got forKey:@"pin_actions_v2"];
+    [std synchronize];
+    return e;
 }
 - (NSArray<NSDictionary *> *)loadActions {
-    [self fetchLocal];
+    NSDictionary *live = [self fetchLocal];
+    if (live) {
+        NSMutableArray *out = [NSMutableArray array];
+        for (id a in live[@"actions"]) {
+            if (![a isKindOfClass:[NSDictionary class]]) continue;
+            id inW = a[@"inWidget"];
+            if ([inW isKindOfClass:[NSNumber class]] && ![inW boolValue]) continue;
+            [out addObject:a];
+        }
+        return out;
+    }
     NSUserDefaults *g = [[NSUserDefaults alloc] initWithSuiteName:@"group.com.donk.pinwidget"];
     NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
     NSURL *container = [[NSFileManager defaultManager]

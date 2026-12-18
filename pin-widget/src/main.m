@@ -86,7 +86,22 @@ static NSData *gEnvelopeData = nil;
 // 退后台时若新存档还没被小组件取走，再 reload 一次并后台保活同步口。
 static NSString *gLastReloadJSON = nil;   // 最近一次 reload 的动作 JSON
 static NSString *gLastServedJSON = nil;   // 同步口最近一次发出的动作 JSON
+static NSString *gCurrentJSON = nil;      // 当前存档动作 JSON（v3.15：冷启动也填，不靠本进程 reload 记录）
+static double gCurrentTS = 0;             // 当前存档 ts
+static NSInteger gWidgetPlaced = -1;      // -1 未知 / 0 桌面没放 / 1 已放（状态行查 kinds 时填）
+static NSDate *gLastReloadAt = nil;       // reload 节流，防回前台反复刷耗预算
 static UIBackgroundTaskIdentifier gSyncBG = 0;
+// v3.15 定责（v3.14 真机仍只一个淘宝）：①用户旧版已全部添加，升级后
+// 内容没变，v3.14「没变不 bump 不 reload」从未把存档推给小组件；
+// ②gLastReloadJSON 是进程内变量，冷启动为 nil，回前台/退后台的
+// 「没取走再 reload」两处都因 nil 直接返回，永远不补刷；
+// ③小组件 fetchLocal 拿到主 App 最新存档后还要比 ts，旧缓存 ts
+// 更大（旧版每次打开 bump）就把新存档丢掉、继续读旧缓存——直连
+// 取到的本就是主 App 真值，不该再被 ts 否决（Shared.swift 同修）。
+// 修法：新版首开强制 bump ts（保证大于旧存档）+定向 reload；
+// 当前存档 JSON/ts 全局常驻，取走记录落盘（pin_last_served_*），
+// 回前台/退后台按「已取走 ts < 当前 ts」判断补刷（节流 20 秒）；
+// 状态行显示已添加数/存档时间/小组件取走数与时间，用户一眼能报。
 static NSString *CanonicalJSON(id obj) {
     NSData *d = [NSJSONSerialization dataWithJSONObject:obj
         options:NSJSONWritingSortedKeys error:nil];
@@ -123,17 +138,23 @@ static NSURL *GroupFileURL(void) {
 // 全部请求，小组件 timeline 超时只能读旧缓存），记录发出内容供
 // 退后台判断新存档是否已被取走。
 static void StartSyncServer(void) {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        signal(SIGPIPE, SIG_IGN);
-        [NSThread detachNewThreadWithBlock:^{
+    // v3.15：不用 dispatch_once——旧版 bind 失败（端口被上个进程占等）
+    // 就一辈子不再重试，同步口假死。失败清标记，下次调用再试。
+    static BOOL started = NO;
+    @synchronized ([NSUserDefaults class]) { if (started) return; started = YES; }
+    signal(SIGPIPE, SIG_IGN);
+    [NSThread detachNewThreadWithBlock:^{
             int fd = socket(AF_INET, SOCK_STREAM, 0);
-            if (fd < 0) return;
+            if (fd < 0) { @synchronized ([NSUserDefaults class]) { started = NO; } return; }
             int on = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
             struct sockaddr_in addr = {0};
             addr.sin_family = AF_INET; addr.sin_port = htons(18923);
             addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 16) != 0) { close(fd); return; }
+            if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 16) != 0) {
+                close(fd);
+                @synchronized ([NSUserDefaults class]) { started = NO; }
+                return;
+            }
             for (;;) {
                 int c = accept(fd, NULL, NULL);
                 if (c < 0) continue;
@@ -152,15 +173,25 @@ static void StartSyncServer(void) {
                     if (body) {
                         (void)send(c, body.bytes, body.length, 0);
                         NSDictionary *e = ParseEnvelope(body);
-                        if (e) @synchronized ([NSUserDefaults class]) {
-                            gLastServedJSON = CanonicalJSON(e[@"actions"]);
+                        if (e) {
+                            NSInteger inW = 0;
+                            for (NSDictionary *a in e[@"actions"])
+                                if (![a isKindOfClass:[NSDictionary class]] || !a[@"inWidget"] || [a[@"inWidget"] boolValue]) inW++;
+                            @synchronized ([NSUserDefaults class]) {
+                                gLastServedJSON = CanonicalJSON(e[@"actions"]);
+                            }
+                            // 取走记录落盘：冷启动也知道小组件拿没拿到最新（状态行+补刷判断）
+                            NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
+                            [std setDouble:[e[@"ts"] doubleValue] forKey:@"pin_last_served_ts"];
+                            [std setInteger:inW forKey:@"pin_last_served_count"];
+                            [std setDouble:[NSDate date].timeIntervalSince1970 forKey:@"pin_last_served_at"];
+                            [std synchronize];
                         }
                     }
                     close(c);
                 }];
             }
-        }];
-    });
+    }];
 }
 static NSMutableArray *LoadActions(void) {
     // 候选按可信度排：standard 是主 App 自己写的真值优先，时间戳相同不被旧 group 盖
@@ -216,7 +247,7 @@ static NSMutableArray *LoadActions(void) {
     [sel addObjectsFromArray:unsel];
     return sel;
 }
-static void SaveActions(NSArray *list) {
+static void SaveActionsForce(NSArray *list, BOOL force) {
     // id 唯一化（编辑/新增路径也走这里，一处兜底）
     NSMutableSet *seenIDs = [NSMutableSet set];
     for (id a in list) {
@@ -229,12 +260,14 @@ static void SaveActions(NSArray *list) {
     NSString *json = CanonicalJSON(list);
     NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
     NSDictionary *stored = ParseEnvelope([std dataForKey:kKeyV2]);
-    BOOL changed = !stored || ![CanonicalJSON(stored[@"actions"]) isEqualToString:json];
-    // 内容没变：不 bump ts、不 reload（省系统刷新预算，v3.14 定责见上），
-    // 只把三通道与同步口补齐到同一份信封
-    double ts = changed ? [NSDate date].timeIntervalSince1970
+    BOOL changed = force || !stored || ![CanonicalJSON(stored[@"actions"]) isEqualToString:json];
+    // 内容没变不 bump 不 reload（省预算）；force（新版首开）例外：
+    // ts 强制大于旧存档并 reload，把存档推给还读旧缓存的小组件
+    double now = [NSDate date].timeIntervalSince1970;
+    double ts = changed ? MAX(now, [stored[@"ts"] doubleValue] + 1)
                         : [stored[@"ts"] doubleValue];
-    if (ts <= 0) ts = [NSDate date].timeIntervalSince1970;
+    if (ts <= 0) ts = now;
+    gCurrentJSON = json; gCurrentTS = ts;
     NSData *env = [NSJSONSerialization dataWithJSONObject:@{@"ts": @(ts), @"actions": list} options:0 error:nil];
     NSData *legacy = [NSJSONSerialization dataWithJSONObject:list options:0 error:nil];
     @synchronized ([NSUserDefaults class]) { gEnvelopeData = env; }
@@ -246,30 +279,48 @@ static void SaveActions(NSArray *list) {
     if (changed) {
         PinKeepAliveForSync();
         gLastReloadJSON = json;
+        gLastReloadAt = [NSDate date];
         PinReloadWidget();
     }
 }
-// 回前台：开同步口；新存档还没被小组件取走才 reload（不白耗预算）。
-// 同步口信封为空（冷启动转跳没建 UI）时从 standard 补上能发。
+static void SaveActions(NSArray *list) { SaveActionsForce(list, NO); }
+// 当前存档还没被小组件取走？按落盘的取走 ts 比（冷启动也准）
+static BOOL PinSyncPending(void) {
+    if (gWidgetPlaced == 0) return NO; // 桌面没放小组件，刷了白耗预算
+    double curTS = gCurrentTS;
+    if (curTS <= 0) {
+        NSDictionary *e = ParseEnvelope([[NSUserDefaults standardUserDefaults] dataForKey:kKeyV2]);
+        if (!e) return NO;
+        curTS = [e[@"ts"] doubleValue]; gCurrentTS = curTS;
+        gCurrentJSON = CanonicalJSON(e[@"actions"]);
+    }
+    double served = [[NSUserDefaults standardUserDefaults] doubleForKey:@"pin_last_served_ts"];
+    if (served >= curTS) return NO;
+    if (gLastServedJSON && gCurrentJSON && [gLastServedJSON isEqualToString:gCurrentJSON]) return NO;
+    return YES;
+}
+static void PinReloadIfPending(BOOL force) {
+    if (!PinSyncPending()) return;
+    if (!force && gLastReloadAt && [gLastReloadAt timeIntervalSinceNow] > -20) return; // 节流
+    StartSyncServer();
+    PinKeepAliveForSync();
+    gLastReloadJSON = gCurrentJSON;
+    gLastReloadAt = [NSDate date];
+    PinReloadWidget();
+}
+// 回前台：开同步口；最新存档还没被小组件取走就补 reload（v3.15 按
+// 落盘取走 ts 判断，冷启动也准；旧版靠进程内 gLastReloadJSON，
+// 冷启动为 nil 永远不补刷）。同步口信封为空时从 standard 补上。
 static void PinSyncForeground(void) {
     StartSyncServer();
     @synchronized ([NSUserDefaults class]) {
         if (!gEnvelopeData)
             gEnvelopeData = [[NSUserDefaults standardUserDefaults] dataForKey:kKeyV2];
     }
-    if (gLastReloadJSON && ![gLastReloadJSON isEqualToString:gLastServedJSON]) {
-        PinKeepAliveForSync();
-        PinReloadWidget();
-    }
+    PinReloadIfPending(NO);
 }
-// 退后台（用户添加完滑回桌面看小组件的时刻）：新存档没被取走就
-// 再 reload 一次 + 后台保活同步口，让 timeline 这时能直连取到最新。
-static void PinSyncBackground(void) {
-    if (!gLastReloadJSON || [gLastReloadJSON isEqualToString:gLastServedJSON]) return;
-    StartSyncServer();
-    PinKeepAliveForSync();
-    PinReloadWidget();
-}
+// 退后台（添加完滑回桌面看小组件的时刻）：没取走就 reload+保活同步口
+static void PinSyncBackground(void) { PinReloadIfPending(YES); }
 static UIColor *HexColor(NSString *hex) {
     unsigned v = 0;
     [[NSScanner scannerWithString:hex ?: @"007AFF"] scanHexInt:&v];
@@ -305,6 +356,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 @property (nonatomic, strong) NSMutableDictionary *action;
 @property (nonatomic, strong) NSArray *fields;
 @property (nonatomic, strong) UIImageView *preview;
+@property (nonatomic, strong) UILabel *iconNote;
 @property (nonatomic, copy) void (^onSave)(NSDictionary *);
 @end
 @implementation EditVC
@@ -336,14 +388,29 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     if (self.action[@"icon"]) self.preview.image = [UIImage imageWithData:[[NSData alloc] initWithBase64EncodedString:self.action[@"icon"] options:0]];
     [self.view addSubview:self.preview];
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-    b.frame = CGRectMake(90,y+16,220,36);
+    b.frame = CGRectMake(90,y,240,32);
+    b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     [b setTitle:@"从相册选自定义图标" forState:UIControlStateNormal];
     [b addTarget:self action:@selector(pick) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:b];
-    UILabel *note = [[UILabel alloc] initWithFrame:CGRectMake(20,y+72,self.view.bounds.size.width-40,40)];
+    // v3.15：从 App Store 按名称取图标（iTunes Search API）
+    UIButton *ab = [UIButton buttonWithType:UIButtonTypeSystem];
+    ab.frame = CGRectMake(90,y+32,240,32);
+    ab.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    [ab setTitle:@"从 App Store 取图标" forState:UIControlStateNormal];
+    [ab addTarget:self action:@selector(fetchAppStoreIcon) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:ab];
+    UIButton *cb = [UIButton buttonWithType:UIButtonTypeSystem];
+    cb.frame = CGRectMake(90,y+64,240,32);
+    cb.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    [cb setTitle:@"清除自定义图标" forState:UIControlStateNormal];
+    [cb addTarget:self action:@selector(clearIcon) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:cb];
+    UILabel *note = [[UILabel alloc] initWithFrame:CGRectMake(20,y+104,self.view.bounds.size.width-40,40)];
     note.numberOfLines = 0; note.font = CNFontMeta(); note.textColor = CNCNSecondary();
-    note.text = @"自定义图标经 App Group 同步到小组件；App Group 未生效时小组件显示默认动作，自定义图标不会同步。";
+    note.text = @"按上方名称搜 App Store，选一个取它的图标；取到后点右上「保存」才同步到小组件。";
     [self.view addSubview:note];
+    self.iconNote = note;
 }
 - (void)pick {
     UIImagePickerController *pc = [[UIImagePickerController alloc] init];
@@ -363,6 +430,84 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     self.action[@"icon"] = [UIImageJPEGRepresentation(small, 0.85) base64EncodedStringWithOptions:0];
 }
 - (void)imagePickerControllerDidCancel:(UIImagePickerController *)pc { [pc dismissViewControllerAnimated:YES completion:nil]; }
+- (void)clearIcon {
+    [self.action removeObjectForKey:@"icon"];
+    self.preview.image = nil;
+    self.iconNote.text = @"已清除自定义图标，点右上「保存」后小组件显示符号图标。";
+}
+- (void)iconAlert:(NSString *)msg {
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"取图标失败" message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:ac animated:YES completion:nil];
+}
+- (void)applyIconImage:(UIImage *)img name:(NSString *)name {
+    if (!img) { [self iconAlert:@"图标下载失败，换个名称再试"]; return; }
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(120,120), NO, 1);
+    [img drawInRect:CGRectMake(0,0,120,120)];
+    UIImage *small = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    self.preview.image = small;
+    self.action[@"icon"] = [UIImageJPEGRepresentation(small, 0.85) base64EncodedStringWithOptions:0];
+    self.iconNote.text = [NSString stringWithFormat:@"已取到「%@」的图标，点右上「保存」同步到小组件。", name ?: @""];
+}
+- (void)downloadIcon:(NSString *)urlStr name:(NSString *)name {
+    NSURL *u = [NSURL URLWithString:urlStr ?: @""];
+    if (!u) { [self iconAlert:@"这个结果没有图标地址"]; return; }
+    self.iconNote.text = @"正在下载图标…";
+    __weak typeof(self) ws = self;
+    [[[NSURLSession sharedSession] dataTaskWithURL:u completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        UIImage *img = d ? [UIImage imageWithData:d] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ [ws applyIconImage:img name:name]; });
+    }] resume];
+}
+// v3.15：按动作名称走 iTunes Search API 取 artworkUrl512；
+// 多结果列前几个选，失败弹窗说明。网络全防御式，不闪退。
+- (void)fetchAppStoreIcon {
+    NSString *term = [[self.fields[0] text] stringByTrimmingCharactersInSet:
+        [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (!term.length) term = self.action[@"name"];
+    if (!term.length) { [self iconAlert:@"先填名称，再按名称搜 App Store"]; return; }
+    NSURLComponents *c = [NSURLComponents componentsWithString:@"https://itunes.apple.com/search"];
+    c.queryItems = @[[NSURLQueryItem queryItemWithName:@"term" value:term],
+                     [NSURLQueryItem queryItemWithName:@"entity" value:@"software"],
+                     [NSURLQueryItem queryItemWithName:@"country" value:@"CN"],
+                     [NSURLQueryItem queryItemWithName:@"limit" value:@"10"]];
+    self.iconNote.text = [NSString stringWithFormat:@"正在搜「%@」…", term];
+    __weak typeof(self) ws = self;
+    [[[NSURLSession sharedSession] dataTaskWithURL:c.URL completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+        NSArray *results = nil;
+        if (d) {
+            id o = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+            if ([o isKindOfClass:[NSDictionary class]] && [o[@"results"] isKindOfClass:[NSArray class]])
+                results = o[@"results"];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!results.count) {
+                [ws iconAlert:e ? @"网络不通，检查后再试" :
+                    [NSString stringWithFormat:@"App Store 没搜到「%@」，改个名称再试", term]];
+                ws.iconNote.text = @"没取到图标，名称改准一点再点「从 App Store 取图标」。";
+                return;
+            }
+            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"选一个 App"
+                message:[NSString stringWithFormat:@"「%@」的搜索结果，点一个取它的图标", term]
+                preferredStyle:UIAlertControllerStyleActionSheet];
+            NSUInteger n = MIN(results.count, (NSUInteger)6);
+            for (NSUInteger i = 0; i < n; i++) {
+                NSDictionary *it = results[i];
+                if (![it isKindOfClass:[NSDictionary class]]) continue;
+                NSString *name = [it[@"trackName"] isKindOfClass:[NSString class]] ? it[@"trackName"] : term;
+                NSString *art = [it[@"artworkUrl512"] isKindOfClass:[NSString class]] ? it[@"artworkUrl512"]
+                              : ([it[@"artworkUrl100"] isKindOfClass:[NSString class]] ? it[@"artworkUrl100"] : nil);
+                [ac addAction:[UIAlertAction actionWithTitle:name style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *a) { [ws downloadIcon:art name:name]; }]];
+            }
+            [ac addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+            ac.popoverPresentationController.sourceView = ws.view;
+            ac.popoverPresentationController.sourceRect = CGRectMake(ws.view.bounds.size.width/2, ws.view.bounds.size.height/2, 1, 1);
+            [ws presentViewController:ac animated:YES completion:nil];
+        });
+    }] resume];
+}
 - (void)save {
     NSArray *keys = @[@"name",@"url",@"symbol",@"color"];
     for (NSUInteger i = 0; i < keys.count; i++) self.action[keys[i]] = [self.fields[i] text] ?: @"";
@@ -415,7 +560,16 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [super viewDidLoad];
     self.title = @"快捷跳转";
     self.actions = LoadActions();
-    SaveActions(self.actions); // v3.5 首开播种/旧存档迁移三通道 + 刷小组件
+    // v3.15 首开强制推送：旧版已全部添加、升级后内容没变时，
+    // v3.14 不 bump 不 reload，小组件一直读旧缓存。首开强制
+    // bump ts+定向 reload 一次，之后恢复内容变才刷。
+    NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
+    if (![std boolForKey:@"pin_sync_v315_forced"]) {
+        SaveActionsForce(self.actions, YES);
+        [std setBool:YES forKey:@"pin_sync_v315_forced"]; [std synchronize];
+    } else {
+        SaveActions(self.actions);
+    }
     self.tableView.rowHeight = 60;
     self.tableView.backgroundColor = CNCNCanvas();
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
@@ -438,10 +592,10 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 // 移除（v2.6 添加路），只有添加的才在小组件展示。
 - (void)buildHeader {
     CGFloat w = UIScreen.mainScreen.bounds.size.width;
-    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,66)];
+    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,88)];
     hdr.backgroundColor = CNCNCanvas();
-    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(16,8,w-32,52)];
-    self.statusLabel.numberOfLines = 3;
+    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(16,8,w-32,74)];
+    self.statusLabel.numberOfLines = 4;
     self.statusLabel.font = [UIFont systemFontOfSize:12];
     self.statusLabel.textColor = CNCNSecondary();
     self.statusLabel.text = @"负一屏编辑添加「快捷跳转」直跳不回 App（iOS 17 以下）；桌面小组件点按转跳。下方绿色 + 添加、绿色 ✓ 移除";
@@ -468,7 +622,24 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         else if (url) t = @"✓ 小组件已添加，下方绿色 + 添加动作、绿色 ✓ 移除，左上「编辑」拖动排序";
         else if (direct) t = @"直跳旧位已失效：长按删掉，重新添加「快捷跳转」";
         else t = @"还没添加：负一屏底部「编辑」添加「快捷跳转」直跳（iOS 17 以下），或长按桌面添加小组件";
-        ws.statusLabel.text = [t stringByAppendingString:GroupAvailable() ? @"\n同步：App Group 已生效" : @"\n同步：App Group 未生效（签名去权限），已走本机直连，打开本 App 时小组件更新"];
+        gWidgetPlaced = url ? 1 : 0;
+        // v3.15 同步诊断行：已添加数/存档时间/小组件取走数与时间，
+        // 用户报问题时一眼能对上是哪一步没跟上
+        NSInteger inW = 0;
+        for (NSDictionary *a in ws.actions) if ([a[@"inWidget"] boolValue]) inW++;
+        NSDateFormatter *df = [[NSDateFormatter alloc] init];
+        df.dateFormat = @"HH:mm:ss";
+        NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
+        double servedAt = [std doubleForKey:@"pin_last_served_at"];
+        NSString *diag = [NSString stringWithFormat:@"已添加 %ld 个 · 存档 %@ · 小组件取走 %@",
+            (long)inW,
+            gCurrentTS > 0 ? [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:gCurrentTS]] : @"-",
+            servedAt > 0 ? [NSString stringWithFormat:@"%ld 个 %@",
+                (long)[std integerForKey:@"pin_last_served_count"],
+                [df stringFromDate:[NSDate dateWithTimeIntervalSince1970:servedAt]]] : @"未取走"];
+        ws.statusLabel.text = [NSString stringWithFormat:@"%@\n%@\n%@",
+            t, GroupAvailable() ? @"同步：App Group 已生效" : @"同步：App Group 未生效（签名去权限），走本机直连",
+            diag];
         ws.statusLabel.textColor = CNCNSecondary();
     };
     // 签后自检：appex 被签名工具丢弃时当场明示
@@ -488,14 +659,14 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
-    return s == 0 ? (NSInteger)self.actions.count : 2;
+    return s == 0 ? (NSInteger)self.actions.count : 1;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
     return s == 0 ? @"全部动作（绿色 + 添加到小组件，绿色 ✓ 点按移除）" : nil;
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.14：修小组件不同步——内容变了才定向刷新（旧版无谓刷新耗尽系统预算，新增/添加后小组件不跟）、退后台再刷一次并保活同步口、小组件直连取最新改短超时、图标不再串位；新增「已安装」入口试读已装 App 一键添加。版本 3.14";
+    return @"v3.15：小组件同步再修——首开强制把存档推给小组件（旧版已添加、升级内容没变时 v3.14 从不推送）、取走记录落盘回前台/退后台自动补刷、直连取到的存档不再被旧缓存盖、状态行显示已添加数与取走时间；去除「已安装」读取；编辑页可从 App Store 按名称取图标。版本 3.15";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -503,11 +674,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     c.detailTextLabel.font = [UIFont systemFontOfSize:12]; c.detailTextLabel.textColor = CNCNSecondary();
     c.indentationWidth = 12; c.indentationLevel = 1;
     if (ip.section == 1) {
-        if (ip.row == 0) {
-            c.textLabel.text = @"添加动作"; c.detailTextLabel.text = nil; c.imageView.image = [UIImage systemImageNamed:@"plus.circle.fill"];
-        } else {
-            c.textLabel.text = @"已安装"; c.detailTextLabel.text = @"读已装 App，点按一键添加"; c.imageView.image = [UIImage systemImageNamed:@"square.grid.2x2.fill"];
-        }
+        c.textLabel.text = @"添加动作"; c.detailTextLabel.text = nil; c.imageView.image = [UIImage systemImageNamed:@"plus.circle.fill"];
         c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return c;
     }
@@ -542,10 +709,11 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     a[@"inWidget"] = @(![a[@"inWidget"] boolValue]);
     SaveActions(self.actions);
     [self.tableView reloadData];
+    [self refreshWidgetStatus];
 }
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [t deselectRowAtIndexPath:ip animated:YES];
-    if (ip.section == 1) { ip.row == 0 ? [self add] : [self showInstalled]; return; }
+    if (ip.section == 1) { [self add]; return; }
     NSURL *u = [NSURL URLWithString:self.actions[ip.row][@"url"]];
     if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
         if (!ok) {
@@ -572,22 +740,6 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     }
 }
 - (void)add { [self editIndex:-1]; }
-- (void)showInstalled {
-    Class cls = NSClassFromString(@"InstalledVC");
-    UIViewController *vc = [[cls alloc] initWithStyle:UITableViewStylePlain];
-    __weak typeof(self) ws = self;
-    void (^cb)(NSDictionary *) = ^(NSDictionary *a) {
-        for (NSDictionary *e in ws.actions)
-            if ([e[@"url"] isEqualToString:a[@"url"]]) return; // 已有不重复加
-        NSMutableDictionary *m = [a mutableCopy];
-        if (!m[@"id"]) m[@"id"] = [NSUUID UUID].UUIDString;
-        [ws.actions addObject:m];
-        SaveActions(ws.actions);
-        [ws.tableView reloadData];
-    };
-    [vc setValue:cb forKey:@"onPick"];
-    [self.navigationController pushViewController:vc animated:YES];
-}
 - (void)editIndex:(NSInteger)idx {
     EditVC *vc = [[EditVC alloc] init];
     vc.action = idx >= 0 ? [self.actions[idx] mutableCopy] : [@{@"name":@"",@"url":@"",@"symbol":@"app.fill",@"color":@"007AFF",@"inWidget":@YES} mutableCopy];
@@ -604,104 +756,6 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 @end
 
-
-// v3.14 已安装列表（用户令试私有接口）：纯运行时反射
-// LSApplicationWorkspace，不把私有符号写进链接表；沙盒拦/返回空
-// 就明示读不到，不闪退。点按一键加成动作：scheme 能取到就取，
-// 取不到存 bundleId 占位并在副标题/弹窗说明需改 URL。
-@interface InstalledVC : UITableViewController
-@property (nonatomic, strong) NSArray *apps; // @{name,bundleId,url}
-@property (nonatomic, copy) void (^onPick)(NSDictionary *);
-@end
-@implementation InstalledVC
-- (id)safe:(id)obj key:(NSString *)key {
-    if (!obj || !key) return nil;
-    @try {
-        SEL sel = NSSelectorFromString(key);
-        if ([obj respondsToSelector:sel]) return [obj performSelector:sel];
-        return [obj valueForKey:key];
-    } @catch (__unused NSException *e) { return nil; }
-}
-- (NSString *)schemeOf:(id)proxy {
-    // 依次试：urlSchemes 数组 / infoDictionary 的 CFBundleURLTypes
-    id schemes = [self safe:proxy key:@"urlSchemes"];
-    if ([schemes isKindOfClass:[NSArray class]] && [schemes count] &&
-        [schemes[0] isKindOfClass:[NSString class]] && [schemes[0] length])
-        return schemes[0];
-    id info = [self safe:proxy key:@"infoDictionary"];
-    if ([info isKindOfClass:[NSDictionary class]]) {
-        for (id t in info[@"CFBundleURLTypes"] ?: @[]) {
-            if (![t isKindOfClass:[NSDictionary class]]) continue;
-            for (id sc in t[@"CFBundleURLSchemes"] ?: @[])
-                if ([sc isKindOfClass:[NSString class]] && [sc length]) return sc;
-        }
-    }
-    return nil;
-}
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.title = @"已安装";
-    self.tableView.backgroundColor = CNCNCanvas();
-    NSMutableArray *out = [NSMutableArray array];
-    @try {
-        Class wsCls = NSClassFromString(@"LSApplicationWorkspace");
-        id ws = wsCls ? [self safe:wsCls key:@"defaultWorkspace"] : nil;
-        id all = [self safe:ws key:@"allApplications"];
-        if (![all isKindOfClass:[NSArray class]] || ![all count])
-            all = [self safe:ws key:@"allInstalledApplications"];
-        NSString *own = [NSBundle mainBundle].bundleIdentifier;
-        if ([all isKindOfClass:[NSArray class]]) {
-            for (id proxy in all) {
-                NSString *bid = [self safe:proxy key:@"bundleIdentifier"];
-                if (![bid isKindOfClass:[NSString class]] || ![bid length]) continue;
-                if ([bid isEqualToString:own]) continue;
-                NSString *name = [self safe:proxy key:@"localizedName"];
-                if (![name isKindOfClass:[NSString class]] || ![name length]) name = bid;
-                NSString *scheme = [self schemeOf:proxy];
-                [out addObject:@{@"name": name, @"bundleId": bid,
-                                 @"url": scheme ? [scheme stringByAppendingString:@"://"] : bid,
-                                 @"hasScheme": @(scheme != nil)}];
-            }
-        }
-    } @catch (__unused NSException *e) { [out removeAllObjects]; }
-    [out sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-        return [a[@"name"] localizedCompare:b[@"name"]];
-    }];
-    self.apps = out;
-    if (!out.count) {
-        UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(24, 0, self.view.bounds.size.width - 48, 120)];
-        l.numberOfLines = 0; l.textAlignment = NSTextAlignmentCenter;
-        l.font = [UIFont systemFontOfSize:14]; l.textColor = CNCNSecondary();
-        l.text = @"读不到已装 App\n（系统沙盒拦了私有接口，普通签名读不到；越狱/特殊签名才可能读到）";
-        self.tableView.tableHeaderView = l;
-    }
-}
-- (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s { return (NSInteger)self.apps.count; }
-- (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
-    UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"app"] ?:
-        [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"app"];
-    NSDictionary *a = self.apps[ip.row];
-    c.textLabel.text = a[@"name"]; c.textLabel.textColor = CNCNInk();
-    c.detailTextLabel.text = [a[@"hasScheme"] boolValue] ? a[@"url"]
-        : [NSString stringWithFormat:@"%@（没取到 scheme，添加后需改 URL）", a[@"bundleId"]];
-    c.detailTextLabel.textColor = CNCNSecondary();
-    c.imageView.image = [UIImage systemImageNamed:@"app.fill"];
-    c.accessoryType = UITableViewCellAccessoryNone;
-    return c;
-}
-- (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    [t deselectRowAtIndexPath:ip animated:YES];
-    NSDictionary *a = self.apps[ip.row];
-    if (self.onPick) self.onPick(@{@"name": a[@"name"], @"url": a[@"url"],
-        @"symbol": @"app.fill", @"color": @"8E8E93", @"inWidget": @YES});
-    NSString *msg = [a[@"hasScheme"] boolValue]
-        ? [NSString stringWithFormat:@"「%@」已添加到动作列表并进小组件", a[@"name"]]
-        : [NSString stringWithFormat:@"「%@」已添加，但没取到 scheme，URL 先用 bundleId 占位，去列表点 ⓘ 改成它的 URL 才能跳", a[@"name"]];
-    UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"已添加" message:msg preferredStyle:UIAlertControllerStyleAlert];
-    [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:ac animated:YES completion:nil];
-}
-@end
 
 // v3.13 转跳无感化：上一版冷启动转跳先 buildUI 建整个列表
 // （ListVC viewDidLoad 读存档+保存+开同步口+刷小组件）再 makeKeyAndVisible，

@@ -74,13 +74,14 @@ enum PinStore {
         guard let c = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) else { return nil }
         return try? Data(contentsOf: c.appendingPathComponent("pin_actions_v2.json"))
     }
-    // v3.14：直连同步口改裸 socket 短超时（0.8s）。旧版 URLSession
-    // 同步等 2s，timeline 预算内经常等不到就被系统收掉、只能读旧缓存；
-    // 裸 socket 无 ATS/会话开销，主 App 在前台或后台保活期内必达，
-    // 连不上立刻失败用缓存，不拖 timeline。
-    static func fetchLocal() {
+    // v3.15：直连同步口取到的就是主 App 真值，无条件采用并缓存，
+    // 不再比 ts——旧缓存 ts 更大（旧版每次打开 bump）时，v3.14 把
+    // 新存档丢掉继续读旧缓存，小组件永远只剩一个淘宝。连不上才
+    // 退回多通道缓存认最新。裸 socket+非阻塞 connect 0.8s 超时，
+    // 主 App 挂起时不拖 timeline。
+    static func fetchLocal() -> Envelope? {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
-        if fd < 0 { return }
+        if fd < 0 { return nil }
         defer { close(fd) }
         var tv = timeval(tv_sec: 0, tv_usec: 800_000)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
@@ -89,13 +90,34 @@ enum PinStore {
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = in_port_t(18923).bigEndian
         addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-        let ok = withUnsafePointer(to: &addr) {
+        let flags = fcntl(fd, F_GETFL, 0)
+        _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+        let rc = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
             }
         }
-        if ok != 0 { return }
-        let req = "GET /actions HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        if rc != 0 {
+            if errno != EINPROGRESS { return nil }
+            var wf = fd_set()
+            // fd_set 手工置位（Swift 无 FD_SET 宏）
+            withUnsafeMutablePointer(to: &wf) { ptr in
+                let words = UnsafeMutableRawPointer(ptr).assumingMemoryBound(to: Int32.self)
+                words[Int(fd) / 32] |= Int32(1) << Int32(Int(fd) % 32)
+            }
+            var ctv = timeval(tv_sec: 0, tv_usec: 800_000)
+            if select(fd + 1, nil, &wf, nil, &ctv) <= 0 { return nil }
+            var err: Int32 = 0
+            var len = socklen_t(MemoryLayout<Int32>.size)
+            getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len)
+            if err != 0 { return nil }
+        }
+        _ = fcntl(fd, F_SETFL, flags)
+        let req = "GET /actions HTTP/1.1
+Host: 127.0.0.1
+Connection: close
+
+"
         _ = req.withCString { send(fd, $0, strlen($0), 0) }
         var data = Data()
         var buf = [UInt8](repeating: 0, count: 16384)
@@ -105,19 +127,17 @@ enum PinStore {
             data.append(buf, count: n)
             if data.count > 4_000_000 { break }
         }
-        guard let sep = data.range(of: Data("\r\n\r\n".utf8)) else { return }
+        guard let sep = data.range(of: Data("
+
+".utf8)) else { return nil }
         let body = data.subdata(in: sep.upperBound..<data.count)
-        guard let e = parse(body) else { return }
-        let curData = UserDefaults.standard.data(forKey: keyV2)
-        let cur = parse(curData)
-        // 同 ts 但内容不同也更新（旧版无变化也重写 ts 的遗留）
-        if cur == nil || e.ts > cur!.ts || (e.ts == cur!.ts && body != curData) {
-            UserDefaults.standard.set(body, forKey: keyV2)
-            UserDefaults.standard.synchronize()
-        }
+        guard let e = parse(body) else { return nil }
+        UserDefaults.standard.set(body, forKey: keyV2)
+        UserDefaults.standard.synchronize()
+        return e
     }
     static func loadAll(fetch: Bool = true) -> [PinAction] {
-        if fetch { fetchLocal() }
+        if fetch, let live = fetchLocal() { return live.actions }
         let cands: [Envelope?] = [
             parse(groupDefaults?.data(forKey: keyV2)),
             parse(groupFileData()),
