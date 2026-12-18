@@ -118,12 +118,19 @@ struct PinWidgetView: View {
 
 extension Color {
     init(light: UInt64, dark: UInt64) {
-        self.init(uiColor: UIColor { t in
-            let v = t.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: Double((v >> 16) & 0xff) / 255,
-                           green: Double((v >> 8) & 0xff) / 255,
-                           blue: Double(v & 0xff) / 255, alpha: 1)
-        })
+        // Color(uiColor:) 是 iOS 15 API，部署目标 14 须守卫；14 回退浅色值
+        if #available(iOS 15.0, *) {
+            self.init(uiColor: UIColor { t in
+                let v = t.userInterfaceStyle == .dark ? dark : light
+                return UIColor(red: Double((v >> 16) & 0xff) / 255,
+                               green: Double((v >> 8) & 0xff) / 255,
+                               blue: Double(v & 0xff) / 255, alpha: 1)
+            })
+        } else {
+            self.init(red: Double((light >> 16) & 0xff) / 255,
+                      green: Double((light >> 8) & 0xff) / 255,
+                      blue: Double(light & 0xff) / 255)
+        }
     }
     init(hex: String) {
         var v: UInt64 = 0
@@ -181,6 +188,14 @@ struct DirectProvider: AppIntentTimelineProvider {
 }
 
 @available(iOS 27.0, *)
+extension SystemShortcut {
+    // displayRepresentation.title 是 LocalizedStringResource（无 lowercased），
+    // 先解析成 String 再比对/显示
+    var titleString: String { String(localized: displayRepresentation.title) }
+    var titleKey: String { titleString.lowercased().trimmingCharacters(in: .whitespaces) }
+}
+
+@available(iOS 27.0, *)
 struct DirectCellView: View {
     let shortcut: SystemShortcut
     let color: String
@@ -199,7 +214,7 @@ struct DirectCellView: View {
                     .background(Color(hex: a.color))
                     .cornerRadius(11)
             } else {
-                Text(shortcut.displayRepresentation.title)
+                Text(shortcut.titleString)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(Color.white)
                     .lineLimit(1)
@@ -209,7 +224,7 @@ struct DirectCellView: View {
                     .background(Color(hex: color))
                     .cornerRadius(11)
             }
-            Text(shortcut.displayRepresentation.title)
+            Text(shortcut.titleString)
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .foregroundColor(CN.secondary).lineLimit(1)
         }
@@ -223,28 +238,61 @@ struct DirectWidgetView: View {
     @Environment(\.widgetFamily) var family: WidgetFamily
     let entry: DirectEntry
     static let palette: [String] = ["07C160", "1677FF", "FF5000", "FE2C55", "8E8E93", "5856D6", "FF9500", "00A6A6"]
-    var body: some View {
-        let cols: Int = family == .systemSmall ? 2 : 5
-        let limit: Int = family == .systemSmall ? 4 : (family == .systemMedium ? 10 : 20)
-        // 用户追加：展示顺序按 App 内排序（同名动作在 App 里的位置），
-        // 图标参考 App 内自定义图标/符号色；App 里没有同名的排后面保原序。
-        // 跳转仍是 RunSystemShortcutIntent 直跳，排序/图标只是展示层。
-        let appActions = PinStore.loadAll()
+
+    private var cols: Int { family == .systemSmall ? 2 : 5 }
+    private var limit: Int { family == .systemSmall ? 4 : (family == .systemMedium ? 10 : 20) }
+    private var appActions: [PinAction] { PinStore.loadAll() }
+
+    // 展示顺序按 App 内排序（同名动作在 App 里的位置），图标参考 App 内
+    // 自定义图标/符号色；App 里没有同名的排后面保原序。跳转仍是
+    // RunSystemShortcutIntent 直跳，排序/图标只是展示层。
+    private var items: [SystemShortcut] {
+        let actions: [PinAction] = appActions
         func appIndex(_ sc: SystemShortcut) -> Int {
-            let title = sc.displayRepresentation.title.lowercased().trimmingCharacters(in: .whitespaces)
-            return appActions.firstIndex { $0.name.lowercased().trimmingCharacters(in: .whitespaces) == title } ?? Int.max
-        }
-        let sorted = entry.configuration.shortcuts.enumerated().sorted {
-            let a = appIndex($0.element), b = appIndex($1.element)
-            return a != b ? a < b : $0.offset < $1.offset
-        }.map { $0.element }
-        let items: [SystemShortcut] = Array(sorted.prefix(limit))
-        let rows: [[(offset: Int, element: SystemShortcut)]] =
-            stride(from: 0, to: items.count, by: cols).map {
-                Array(Array(items.enumerated())[$0..<min($0 + cols, items.count)])
+            let key: String = sc.titleKey
+            let idx: Int? = actions.firstIndex { (a: PinAction) -> Bool in
+                a.name.lowercased().trimmingCharacters(in: .whitespaces) == key
             }
+            return idx ?? Int.max
+        }
+        let enumerated: [(offset: Int, element: SystemShortcut)] =
+            Array(entry.configuration.shortcuts.enumerated())
+        let sorted: [(offset: Int, element: SystemShortcut)] = enumerated.sorted {
+            (x: (offset: Int, element: SystemShortcut),
+             y: (offset: Int, element: SystemShortcut)) -> Bool in
+            let a: Int = appIndex(x.element)
+            let b: Int = appIndex(y.element)
+            return a != b ? a < b : x.offset < y.offset
+        }
+        let ordered: [SystemShortcut] = sorted.map { $0.element }
+        return Array(ordered.prefix(limit))
+    }
+
+    private var rows: [[(offset: Int, element: SystemShortcut)]] {
+        let list: [SystemShortcut] = items
+        let enumerated: [(offset: Int, element: SystemShortcut)] = Array(list.enumerated())
+        var result: [[(offset: Int, element: SystemShortcut)]] = []
+        var i: Int = 0
+        while i < enumerated.count {
+            result.append(Array(enumerated[i..<min(i + cols, enumerated.count)]))
+            i += cols
+        }
+        return result
+    }
+
+    private func matched(for sc: SystemShortcut) -> PinAction? {
+        let key: String = sc.titleKey
+        return appActions.first { (a: PinAction) -> Bool in
+            a.name.lowercased().trimmingCharacters(in: .whitespaces) == key
+        }
+    }
+
+    var body: some View {
+        let list: [SystemShortcut] = items
+        let rowList: [[(offset: Int, element: SystemShortcut)]] = rows
+        let colCount: Int = cols
         let content = Group {
-            if items.isEmpty {
+            if list.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "bolt.fill").font(.system(size: 20)).foregroundColor(CN.accent)
                     Text("长按编辑小组件，添加应用").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
@@ -252,21 +300,18 @@ struct DirectWidgetView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 12) {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { pair in
+                    ForEach(Array(rowList.enumerated()), id: \.offset) { pair in
                         HStack(spacing: 12) {
                             ForEach(pair.element, id: \.offset) { item in
                                 Button(intent: RunSystemShortcutIntent(shortcut: item.element)) {
                                     DirectCellView(shortcut: item.element,
                                                    color: Self.palette[item.offset % Self.palette.count],
-                                                   matched: appActions.first {
-                                                       $0.name.lowercased().trimmingCharacters(in: .whitespaces) ==
-                                                       item.element.displayRepresentation.title.lowercased().trimmingCharacters(in: .whitespaces)
-                                                   })
+                                                   matched: matched(for: item.element))
                                 }
                                 .buttonStyle(.plain)
                             }
-                            if pair.element.count < cols {
-                                ForEach(0..<(cols - pair.element.count), id: \.self) { _ in
+                            if pair.element.count < colCount {
+                                ForEach(0..<(colCount - pair.element.count), id: \.self) { _ in
                                     Color.clear.frame(maxWidth: .infinity)
                                 }
                             }
@@ -277,7 +322,7 @@ struct DirectWidgetView: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 8)
-        content.containerBackground(CN.canvas, for: .widget)
+        return content.containerBackground(CN.canvas, for: .widget)
     }
 }
 
