@@ -2,7 +2,7 @@ name: build-pinwidget
 on: [push, workflow_dispatch]
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - run: bash pin-widget/build-mac.sh
