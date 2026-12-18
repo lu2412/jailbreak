@@ -15,20 +15,20 @@ mkdir -p Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex
 xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc -O2 \
   -c src/main.m -o /tmp/pinwidget-main.o
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -parse-as-library \
-  src/WidgetReloader.swift /tmp/pinwidget-main.o -o Payload/PinWidget.app/PinWidget \
-  -framework UIKit -framework Foundation -framework WidgetKit -framework QuartzCore \
+  src/WidgetReloader.swift src/DirectIntent.swift /tmp/pinwidget-main.o -o Payload/PinWidget.app/PinWidget \
+  -framework UIKit -framework Foundation -framework WidgetKit -framework QuartzCore -Xlinker -weak_framework -Xlinker AppIntents \
   -Xlinker -rpath -Xlinker /usr/lib/swift
 CONST_DIR=$(mktemp -d /tmp/pinwidget-const.XXXXXX)
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
-  src/Shared.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension
+  src/Shared.swift src/DirectIntent.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension
 # const values 收割照 flowflow 配方（scripts/gen-appintents-metadata.sh，源
 # CodexBar PR #783 / Bazel rules_apple）：手写 swiftc -emit-const-values
 # -const-gather-protocols-file 出来只有 2 字节空数组（v1.6 实证，processor
 # 提取不到符号）；必须把同模块源码装进 SPM 包用 xcodebuild 编一遍，从
 # DerivedData 收割 Xcode 自己生成的 .swiftconstvalues。
 mkdir -p "$CONST_DIR/pkg/Sources/PinWidgetExtension"
-cp src/Shared.swift widget/Widget.swift "$CONST_DIR/pkg/Sources/PinWidgetExtension/"
+cp src/Shared.swift src/DirectIntent.swift widget/Widget.swift "$CONST_DIR/pkg/Sources/PinWidgetExtension/"
 cat > "$CONST_DIR/pkg/Package.swift" <<'EOF'
 // swift-tools-version: 5.9
 import PackageDescription
@@ -58,7 +58,7 @@ grep -a -q DirectWidgetConfigurationIntent $(cat "$CONST_DIR/constvals.txt")
 # 缺了它编辑小组件选不了、点按静默没反应。appex 与主 App 各一份。
 TOOLCHAIN="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"
 XCODE_BUILD=$(xcodebuild -version | awk '/Build version/ {print $3}')
-printf '%s\n' "$PWD/src/Shared.swift" "$PWD/widget/Widget.swift" > "$CONST_DIR/sources.txt"
+printf '%s\n' "$PWD/src/Shared.swift" "$PWD/src/DirectIntent.swift" "$PWD/widget/Widget.swift" > "$CONST_DIR/sources.txt"
 OUT=$(xcrun appintentsmetadataprocessor \
   --output Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex \
   --toolchain-dir "$TOOLCHAIN" \
@@ -77,13 +77,14 @@ if echo "$OUT" | grep -qE "error:|skipping writing output"; then
 fi
 test -f Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
 grep -a -q DirectWidgetConfigurationIntent Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
-# v2.9 固定槽位：验元数据里槽位参数齐全，缺了编辑页选了也传不进视图
-grep -a -q slot1 Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
-grep -a -q slot20 Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
-# v2.0：不再把 appex 元数据拷进主 App。WidgetConfigurationIntent 只定义在扩展里，
-# 主 App 有元数据无代码，系统长按编辑/预览去主 App 解析类型找不到——长按闪退头号嫌疑
-# （flowflow 双份元数据是给 Control Center 意图在主 App 执行的场景，不适用这里）。
-echo "Metadata.appintents OK (appex only)"
+# v3.0 数组列表参数：验元数据里 shortcuts 参数在，缺了编辑页选了也传不进视图
+grep -a -q shortcuts Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
+# v3.0 定责修复：配置意图已双编进主 App+扩展（src/DirectIntent.swift），
+# 元数据两边各一份（Xcode 双 target 成员的等价物；flowflow 实证缺主 App
+# 那份系统静默拒绝解析）。v2.0 删主 App 份的前提是意图只在扩展，现已不成立。
+cp -R Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents Payload/PinWidget.app/
+test -f Payload/PinWidget.app/Metadata.appintents/extract.actionsdata
+echo "Metadata.appintents OK (app + appex)"
 
 cp src/Info.plist Payload/PinWidget.app/Info.plist
 xcrun actool src/Assets.xcassets --compile Payload/PinWidget.app --platform iphoneos --minimum-deployment-target 14.0 --output-partial-info-plist /tmp/pinwidget-asset-info.plist

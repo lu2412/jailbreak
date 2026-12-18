@@ -40,44 +40,8 @@ extension Color {
 // Plain Launcher）不闪直跳就是它。SystemShortcut 不能程序构造：用户长按
 // 小组件「编辑小组件」亲自选 App/快捷指令，系统直跳不经过主 App。
 // v2.7 起只留直跳小组件，URL 转跳小组件已删（点按不回主 App）。
+// 配置意图在 src/DirectIntent.swift（主 App+扩展双编，见该文件定责）。
 // 画廊预览无法伪造 SystemShortcut，空状态即预览样式。
-@available(iOS 27.0, *)
-struct DirectWidgetConfigurationIntent: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource { "快捷直跳" }
-    static var description: IntentDescription {
-        IntentDescription("点图标直接打开 App，不闪主 App（iOS 27）")
-    }
-    // v2.9 定责：v2.8 用 [SystemShortcut] 数组参数，编辑页能选（照片实证
-    // 新聊天/抖音已选），但小组件实际没内容——SystemShortcut 是不透明
-    // 系统值，官方示例只有单个参数，数组值传不进 timeline provider。
-    // 改固定槽位：每格一个可选单参数（同类启动器做法），逐格选应用，
-    // 未选的格子不显示。旧数组配置作废，升级后须重新逐格选。
-    @Parameter(title: "应用 1") var slot1: SystemShortcut?
-    @Parameter(title: "应用 2") var slot2: SystemShortcut?
-    @Parameter(title: "应用 3") var slot3: SystemShortcut?
-    @Parameter(title: "应用 4") var slot4: SystemShortcut?
-    @Parameter(title: "应用 5") var slot5: SystemShortcut?
-    @Parameter(title: "应用 6") var slot6: SystemShortcut?
-    @Parameter(title: "应用 7") var slot7: SystemShortcut?
-    @Parameter(title: "应用 8") var slot8: SystemShortcut?
-    @Parameter(title: "应用 9") var slot9: SystemShortcut?
-    @Parameter(title: "应用 10") var slot10: SystemShortcut?
-    @Parameter(title: "应用 11") var slot11: SystemShortcut?
-    @Parameter(title: "应用 12") var slot12: SystemShortcut?
-    @Parameter(title: "应用 13") var slot13: SystemShortcut?
-    @Parameter(title: "应用 14") var slot14: SystemShortcut?
-    @Parameter(title: "应用 15") var slot15: SystemShortcut?
-    @Parameter(title: "应用 16") var slot16: SystemShortcut?
-    @Parameter(title: "应用 17") var slot17: SystemShortcut?
-    @Parameter(title: "应用 18") var slot18: SystemShortcut?
-    @Parameter(title: "应用 19") var slot19: SystemShortcut?
-    @Parameter(title: "应用 20") var slot20: SystemShortcut?
-    var selected: [SystemShortcut] {
-        [slot1, slot2, slot3, slot4, slot5, slot6, slot7, slot8, slot9, slot10, slot11, slot12, slot13, slot14, slot15, slot16, slot17, slot18, slot19, slot20].compactMap { $0 }
-    }
-    init() {}
-}
-
 @available(iOS 27.0, *)
 struct DirectEntry: TimelineEntry {
     let date: Date
@@ -113,37 +77,43 @@ extension SystemShortcut {
 struct DirectCellView: View {
     let shortcut: SystemShortcut
     let color: String
+    let index: Int
     // App 内同名动作（用户追加：图标参考 App 内自定义图标）
     var matched: PinAction? = nil
+    private var name: String {
+        let t = shortcut.titleString.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? "应用\(index + 1)" : t
+    }
     var body: some View {
-        VStack(spacing: 3) {
-            if let a = matched, let b64 = a.icon, let d = Data(base64Encoded: b64), let ui = UIImage(data: d) {
-                Image(uiImage: ui).resizable().scaledToFill()
-                    .frame(width: 38, height: 38).cornerRadius(11).clipped()
-            } else if let a = matched {
-                Image(systemName: a.symbol)
-                    .font(.system(size: 16))
-                    .foregroundColor(Color.white)
-                    .frame(width: 38, height: 38)
-                    .background(Color(hex: a.color))
-                    .cornerRadius(11)
-            } else {
-                Text(shortcut.titleString)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(Color.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.3)
-                    .padding(.horizontal, 2)
-                    .frame(width: 38, height: 38)
-                    .background(Color(hex: color))
-                    .cornerRadius(11)
+        VStack(spacing: 4) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color(hex: matched?.color ?? color))
+                    .frame(width: 44, height: 44)
+                if let a = matched, let b64 = a.icon, let d = Data(base64Encoded: b64), let ui = UIImage(data: d) {
+                    Image(uiImage: ui).resizable().scaledToFill()
+                        .frame(width: 44, height: 44).cornerRadius(12).clipped()
+                } else if let a = matched {
+                    Image(systemName: a.symbol)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundColor(Color.white)
+                } else if !shortcut.titleString.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text(String(name.prefix(1)))
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .foregroundColor(Color.white)
+                } else {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundColor(Color.white)
+                }
             }
-            Text(shortcut.titleString)
-                .font(.system(size: 10, weight: .bold, design: .rounded))
-                .foregroundColor(CN.secondary).lineLimit(1)
+            .frame(width: 44, height: 44)
+            Text(name)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundColor(CN.ink).lineLimit(1)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle()) // 整格可点（同上）
+        .frame(width: 56, height: 66)
+        .contentShape(Rectangle()) // 整格可点
     }
 }
 
@@ -216,8 +186,8 @@ struct DirectWidgetView: View {
         let content = Group {
             if list.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: "bolt.fill").font(.system(size: 20)).foregroundColor(CN.accent)
-                    Text("长按编辑小组件，逐格添加应用").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
+                    Image(systemName: "bolt.fill").font(.system(size: 28)).foregroundColor(CN.accent)
+                    Text("长按编辑小组件，添加应用").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -228,6 +198,7 @@ struct DirectWidgetView: View {
                                 Button(intent: RunSystemShortcutIntent(shortcut: item.element)) {
                                     DirectCellView(shortcut: item.element,
                                                    color: Self.palette[item.offset % Self.palette.count],
+                                                   index: item.offset,
                                                    matched: matched(for: item.element))
                                 }
                                 .buttonStyle(.plain)
