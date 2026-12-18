@@ -24,6 +24,26 @@ static NSArray *PinDefaults(void) {
         @{@"id":@"8",@"name":@"相机",@"url":@"camera://",@"symbol":@"camera.fill",@"color":@"007AFF"},
     ];
 }
+// v3.6 预设：用户仓库 lu2412/repo 导航站 links.js 里的网址（https
+// 为主，桌面小组件走 OpenURLIntent 直开 Safari 不回主 App）。
+// 默认不进小组件（inWidget=NO），列表里绿色 + 添加；只补一次，
+// 删掉后不再冒（pin_presets_v36 标记）。
+static NSArray *PinPresets(void) {
+    return @[
+        @{@"id":@"preset-repo",@"name":@"我的源仓库",@"url":@"https://github.com/lu2412/repo",@"symbol":@"shippingbox.fill",@"color":@"24292F",@"inWidget":@NO},
+        @{@"id":@"preset-sileo",@"name":@"跳转Sileo",@"url":@"sileo://source/https://lu2412.github.io/repo/",@"symbol":@"puzzlepiece.extension.fill",@"color":@"2FB9A8",@"inWidget":@NO},
+        @{@"id":@"preset-cf",@"name":@"Cloudflare",@"url":@"https://dash.cloudflare.com",@"symbol":@"cloud.fill",@"color":@"F48120",@"inWidget":@NO},
+        @{@"id":@"preset-node",@"name":@"节点后台",@"url":@"https://node.lidahai.dpdns.org/admin",@"symbol":@"bolt.fill",@"color":@"FF9500",@"inWidget":@NO},
+        @{@"id":@"preset-cfnode",@"name":@"我的cf机场",@"url":@"https://dahai-4tw.pages.dev/admin",@"symbol":@"paperplane.fill",@"color":@"007AFF",@"inWidget":@NO},
+        @{@"id":@"preset-hnekoc",@"name":@"Hnekoc",@"url":@"https://bb1.hhneko.xyz/#/",@"symbol":@"paperplane.fill",@"color":@"5856D6",@"inWidget":@NO},
+        @{@"id":@"preset-kitty",@"name":@"kitty机场",@"url":@"https://kitty.fo/login?redirect=%2Fdashboard",@"symbol":@"cat.fill",@"color":@"FF2D55",@"inWidget":@NO},
+        @{@"id":@"preset-sms",@"name":@"短信接码",@"url":@"https://www.freereceivesms.com",@"symbol":@"message.fill",@"color":@"34C759",@"inWidget":@NO},
+        @{@"id":@"preset-icon",@"name":@"App Store图标",@"url":@"https://icon.yukonga.top",@"symbol":@"app.badge.fill",@"color":@"0A84FF",@"inWidget":@NO},
+        @{@"id":@"preset-dsxys",@"name":@"大师兄影视",@"url":@"https://dsxys.com",@"symbol":@"play.rectangle.fill",@"color":@"FF3B30",@"inWidget":@NO},
+        @{@"id":@"preset-daohang",@"name":@"我的导航站",@"url":@"https://repo.lidahai.dpdns.org/daohang.html",@"symbol":@"safari.fill",@"color":@"007AFF",@"inWidget":@NO},
+        @{@"id":@"preset-yuan",@"name":@"我的越狱源",@"url":@"https://repo.lidahai.dpdns.org/",@"symbol":@"archivebox.fill",@"color":@"30B0C7",@"inWidget":@NO},
+    ];
+}
 static NSUserDefaults *GroupDefaults(void) {
     if (![[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:kGroup]) return nil;
     return [[NSUserDefaults alloc] initWithSuiteName:kGroup];
@@ -102,6 +122,15 @@ static NSMutableArray *LoadActions(void) {
     for (NSDictionary *e in cands)
         if (!best || [e[@"ts"] doubleValue] > [best[@"ts"] doubleValue]) best = e;
     NSArray *raw = best ? best[@"actions"] : PinDefaults(); // 从没存过才给默认（主 App 首开播种）
+    // v3.6 预设补一次：已有存档也补进列表（未添加态），删后不重冒
+    if (![std boolForKey:@"pin_presets_v36"]) {
+        NSMutableArray *merged = [raw mutableCopy];
+        NSMutableSet *urls = [NSMutableSet set];
+        for (NSDictionary *a in raw) if ([a isKindOfClass:[NSDictionary class]] && a[@"url"]) [urls addObject:a[@"url"]];
+        for (NSDictionary *a in PinPresets()) if (![urls containsObject:a[@"url"]]) [merged addObject:a];
+        raw = merged;
+        [std setBool:YES forKey:@"pin_presets_v36"]; [std synchronize];
+    }
     NSMutableArray *sel = [NSMutableArray array], *unsel = [NSMutableArray array];
     for (NSDictionary *a in raw) {
         if (![a isKindOfClass:[NSDictionary class]]) continue;
@@ -368,7 +397,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.5 修同步：小组件不再冒默认 8 个，App Group 被签名去掉时走本机直连同步。版本 3.5";
+    return @"v3.6：https 网址桌面小组件直开不回 App，预设仓库网址在列表下方绿色 + 添加；微信淘宝等 scheme 仍须转跳（系统限制），负一屏 iOS 17 以下直跳。版本 3.6";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];

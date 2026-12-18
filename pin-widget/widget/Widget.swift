@@ -1,5 +1,6 @@
 import WidgetKit
 import SwiftUI
+import AppIntents
 
 // v3.2 恢复最开始那样（v1/v2.6 路线）：URL 小组件五列图标网格，
 // 直跳（RunSystemShortcutIntent）整段删除——v2.7-v3.1 直跳四版
@@ -109,8 +110,24 @@ struct PinWidgetView: View {
         return result
     }
 
-    // 点按先回主 App 转跳：Link 直接塞外 App URL 系统会交主 App 且
-    // 主 App 没处理会崩（v1.0 实证），统一走 pinwidget://open?u=
+    // v3.6 直跳分流（系统限制实证）：桌面 WidgetKit 点按默认只激活
+    // 宿主 App 并交 URL，自定义 scheme（weixin://、taobao://）没有
+    // 直达别的 App 的通道，只能回主 App 转跳闪一下；真直跳只有
+    // iOS 17 以下老式 Today（负一屏）和 iOS 27 系统快捷方式选择
+    // （v2.7-v3.1 配置传不进已删）。但 http/https 是例外：iOS 18+
+    // OpenURLIntent 只认 universal link/https，系统直接开 Safari 或
+    // 对应 App，不经主 App。仓库导航站网址全是 https，走这条直开。
+    private func isWeb(_ a: PinAction) -> Bool {
+        a.url.hasPrefix("https://") || a.url.hasPrefix("http://")
+    }
+    @ViewBuilder private func cell(_ a: PinAction) -> some View {
+        if isWeb(a), #available(iOS 18.0, *), let u = URL(string: a.url) {
+            Button(intent: OpenURLIntent(u)) { PinCellView(action: a) }
+                .buttonStyle(.plain)
+        } else {
+            Link(destination: jumpURL(a)) { PinCellView(action: a) }
+        }
+    }
     private func jumpURL(_ a: PinAction) -> URL {
         var c = URLComponents()
         c.scheme = "pinwidget"
@@ -135,9 +152,7 @@ struct PinWidgetView: View {
                     ForEach(Array(rowList.enumerated()), id: \.offset) { pair in
                         HStack(spacing: 12) {
                             ForEach(pair.element) { a in
-                                Link(destination: jumpURL(a)) {
-                                    PinCellView(action: a)
-                                }
+                                cell(a)
                             }
                             if pair.element.count < colCount {
                                 ForEach(0..<(colCount - pair.element.count), id: \.self) { _ in
