@@ -49,10 +49,10 @@ struct PinEntry: TimelineEntry {
 
 struct PinProvider: TimelineProvider {
     func placeholder(in context: Context) -> PinEntry {
-        PinEntry(date: Date(), actions: PinStore.defaults)
+        PinEntry(date: Date(), actions: PinStore.load(fetch: false)) // v3.5 placeholder 不给默认，防旧快照冒默认 8 个
     }
     func getSnapshot(in context: Context, completion: @escaping (PinEntry) -> Void) {
-        completion(PinEntry(date: Date(), actions: PinStore.load()))
+        completion(PinEntry(date: Date(), actions: PinStore.load(fetch: false)))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<PinEntry>) -> Void) {
         // 保存时主 App reloadAllTimelines 实时刷新；30 分钟兜底重渲染

@@ -40,35 +40,66 @@ static UIColor *PinHexColor(NSString *hex) {
 
 @implementation PinTodayViewController
 
-// 与主 App/WidgetKit 同一份数据：App Group pin_actions_v1，只含已添加
-- (NSArray<NSDictionary *> *)loadActions {
-    NSUserDefaults *g = [[NSUserDefaults alloc] initWithSuiteName:@"group.com.donk.pinwidget"];
-    NSData *d = [g dataForKey:@"pin_actions_v1"];
-    if (d) {
-        id list = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
-        // v3.4：空数组=用户删空了，返回空（显示添加提示），不回默认 8 个
-        if ([list isKindOfClass:[NSArray class]]) {
-            NSMutableArray *out = [NSMutableArray array];
-            for (id a in list) {
-                if (![a isKindOfClass:[NSDictionary class]]) continue;
-                id inW = a[@"inWidget"];
-                if ([inW isKindOfClass:[NSNumber class]] && ![inW boolValue]) continue;
-                [out addObject:a];
-            }
-            return out;
-        }
+// v3.5 与主 App 同一份信封存档 {ts, actions}：group defaults/group 容器
+// 文件/自己沙盒缓存认最新；App Group 被签名去掉时直连主 App 本机同步口
+// 127.0.0.1:18923 取最新并缓存。无存档返回空（显示添加提示），永不回
+// 默认 8 个——v3.4 删空后还冒默认就是读不到共享存档又回默认。
+- (NSDictionary *)parseEnvelope:(NSData *)d {
+    if (!d) return nil;
+    id o = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+    if ([o isKindOfClass:[NSDictionary class]] && [o[@"actions"] isKindOfClass:[NSArray class]])
+        return @{@"ts": @([o[@"ts"] doubleValue]), @"actions": o[@"actions"]};
+    if ([o isKindOfClass:[NSArray class]]) return @{@"ts": @0, @"actions": o};
+    return nil;
+}
+- (void)fetchLocal {
+    NSURL *url = [NSURL URLWithString:@"http://127.0.0.1:18923/actions"];
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
+    req.timeoutInterval = 1.2;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block NSData *got = nil;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:req
+        completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
+            got = data; dispatch_semaphore_signal(sem);
+        }] resume];
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)));
+    NSDictionary *e = [self parseEnvelope:got];
+    if (!e) return;
+    NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
+    NSDictionary *cur = [self parseEnvelope:[std dataForKey:@"pin_actions_v2"]];
+    if (!cur || [e[@"ts"] doubleValue] > [cur[@"ts"] doubleValue]) {
+        [std setObject:got forKey:@"pin_actions_v2"];
+        [std synchronize];
     }
-    // 无存档/App Group 被签名去掉：默认 8 个照样能直跳，不空白
-    return @[
-        @{@"name": @"微信", @"url": @"weixin://", @"symbol": @"message.fill", @"color": @"07C160"},
-        @{@"name": @"支付宝", @"url": @"alipays://", @"symbol": @"yensign.circle.fill", @"color": @"1677FF"},
-        @{@"name": @"扫一扫", @"url": @"alipays://platformapi/startapp?saId=10000007", @"symbol": @"qrcode.viewfinder", @"color": @"FF9500"},
-        @{@"name": @"淘宝", @"url": @"taobao://", @"symbol": @"bag.fill", @"color": @"FF5000"},
-        @{@"name": @"抖音", @"url": @"snssdk1128://", @"symbol": @"music.note", @"color": @"161823"},
-        @{@"name": @"小红书", @"url": @"xhsdiscover://", @"symbol": @"book.fill", @"color": @"FF2D55"},
-        @{@"name": @"设置", @"url": @"App-Prefs://", @"symbol": @"gearshape.fill", @"color": @"8E8E93"},
-        @{@"name": @"相机", @"url": @"camera://", @"symbol": @"camera.fill", @"color": @"007AFF"},
-    ];
+}
+- (NSArray<NSDictionary *> *)loadActions {
+    [self fetchLocal];
+    NSUserDefaults *g = [[NSUserDefaults alloc] initWithSuiteName:@"group.com.donk.pinwidget"];
+    NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
+    NSURL *container = [[NSFileManager defaultManager]
+        containerURLForSecurityApplicationGroupIdentifier:@"group.com.donk.pinwidget"];
+    NSData *fileData = container
+        ? [NSData dataWithContentsOfURL:[container URLByAppendingPathComponent:@"pin_actions_v2.json"]] : nil;
+    NSArray *datas = @[[g dataForKey:@"pin_actions_v2"] ?: [NSNull null],
+                       fileData ?: [NSNull null],
+                       [std dataForKey:@"pin_actions_v2"] ?: [NSNull null],
+                       [g dataForKey:@"pin_actions_v1"] ?: [NSNull null],
+                       [std dataForKey:@"pin_actions_v1"] ?: [NSNull null]];
+    NSDictionary *best = nil;
+    for (id d in datas) {
+        if (![d isKindOfClass:[NSData class]]) continue;
+        NSDictionary *e = [self parseEnvelope:d];
+        if (e && (!best || [e[@"ts"] doubleValue] > [best[@"ts"] doubleValue])) best = e;
+    }
+    if (!best) return @[];
+    NSMutableArray *out = [NSMutableArray array];
+    for (id a in best[@"actions"]) {
+        if (![a isKindOfClass:[NSDictionary class]]) continue;
+        id inW = a[@"inWidget"];
+        if ([inW isKindOfClass:[NSNumber class]] && ![inW boolValue]) continue;
+        [out addObject:a];
+    }
+    return out;
 }
 
 - (void)viewDidLoad {

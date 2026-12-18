@@ -2,6 +2,11 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <sys/socket.h>
+#import <netinet/in.h>
+#import <arpa/inet.h>
+#import <unistd.h>
+#import <signal.h>
 #import "DesignTokens.h" // Corner Nook 统一 Token（DESIGN.md）
 
 static NSString *const kGroup = @"group.com.donk.pinwidget";
@@ -23,38 +28,117 @@ static NSUserDefaults *GroupDefaults(void) {
     if (![[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:kGroup]) return nil;
     return [[NSUserDefaults alloc] initWithSuiteName:kGroup];
 }
+static BOOL GroupAvailable(void) { return GroupDefaults() != nil; }
+static NSString *const kKeyV2 = @"pin_actions_v2";
+// v3.5 定责：v3.4 删空后小组件仍显示默认 8 个，说明共享存档根本没到
+// 小组件——签名重签把 App Group 权限去掉（v2.3 已实证容器打不开）时，
+// 主 App 写 standard、小组件读自己的 standard，永远是默认；另外
+// placeholder 旧版返回默认、主 App 启动不重刷，旧快照也会冒默认。
+// 修法三路并行：①存档升级带时间戳的信封，group defaults/group 容器
+// 文件/standard 三处都写，读取认最新一份（旧 v1 数组时间戳按 0）；
+// ②主 App 本机开 127.0.0.1 同步口，小组件/Today 刷新时直连取最新
+// 存档并缓存进自己沙盒，不依赖 App Group 权限；③小组件无存档显示
+// 添加提示、永不回默认，placeholder 也不再给默认。
+static NSData *gEnvelopeData = nil;
+static NSDictionary *ParseEnvelope(NSData *d) {
+    if (!d) return nil;
+    id o = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+    if ([o isKindOfClass:[NSDictionary class]] && [o[@"actions"] isKindOfClass:[NSArray class]])
+        return @{@"ts": @([o[@"ts"] doubleValue]), @"actions": o[@"actions"]};
+    if ([o isKindOfClass:[NSArray class]]) return @{@"ts": @0, @"actions": o}; // v1 旧存档
+    return nil;
+}
+static NSURL *GroupFileURL(void) {
+    NSURL *c = [[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:kGroup];
+    return c ? [c URLByAppendingPathComponent:@"pin_actions_v2.json"] : nil;
+}
+// 本机同步口：只绑 127.0.0.1，外网进不来；回当前信封 JSON
+static void StartSyncServer(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        signal(SIGPIPE, SIG_IGN);
+        [NSThread detachNewThreadWithBlock:^{
+            int fd = socket(AF_INET, SOCK_STREAM, 0);
+            if (fd < 0) return;
+            int on = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+            struct sockaddr_in addr = {0};
+            addr.sin_family = AF_INET; addr.sin_port = htons(18923);
+            addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(fd, 4) != 0) { close(fd); return; }
+            for (;;) {
+                int c = accept(fd, NULL, NULL);
+                if (c < 0) continue;
+                struct timeval tv = {2, 0};
+                setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+                char buf[1024]; (void)recv(c, buf, sizeof(buf), 0);
+                NSData *body = gEnvelopeData;
+                NSString *head = body
+                    ? [NSString stringWithFormat:@"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n", (unsigned long)body.length]
+                    : @"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                NSData *hd = [head dataUsingEncoding:NSUTF8StringEncoding];
+                (void)send(c, hd.bytes, hd.length, 0);
+                if (body) (void)send(c, body.bytes, body.length, 0);
+                close(c);
+            }
+        }];
+    });
+}
 static NSMutableArray *LoadActions(void) {
-    NSData *d = [GroupDefaults() dataForKey:kKey] ?: [[NSUserDefaults standardUserDefaults] dataForKey:kKey];
-    NSArray *raw = nil;
-    if (d) {
-        id list = [NSJSONSerialization JSONObjectWithData:d options:NSJSONReadingMutableContainers error:nil];
-        // v3.4：空数组=用户删空了，以存档为准返回空，不回默认
-        if ([list isKindOfClass:[NSArray class]]) raw = list;
+    // 候选按可信度排：standard 是主 App 自己写的真值优先，时间戳相同不被旧 group 盖
+    NSMutableArray *cands = [NSMutableArray array];
+    NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
+    NSUserDefaults *g = GroupDefaults();
+    for (NSData *d in @[[std dataForKey:kKeyV2] ?: [NSNull null],
+                        [g dataForKey:kKeyV2] ?: [NSNull null],
+                        GroupFileURL() ? ([NSData dataWithContentsOfURL:GroupFileURL()] ?: [NSNull null]) : [NSNull null],
+                        [std dataForKey:kKey] ?: [NSNull null],
+                        [g dataForKey:kKey] ?: [NSNull null]]) {
+        if ([d isKindOfClass:[NSData class]]) {
+            NSDictionary *e = ParseEnvelope(d);
+            if (e) [cands addObject:e];
+        }
     }
-    if (!raw) raw = PinDefaults();
-    // 统一成可变字典；旧数据无 inWidget 字段 = 已添加到小组件
+    NSDictionary *best = nil;
+    for (NSDictionary *e in cands)
+        if (!best || [e[@"ts"] doubleValue] > [best[@"ts"] doubleValue]) best = e;
+    NSArray *raw = best ? best[@"actions"] : PinDefaults(); // 从没存过才给默认（主 App 首开播种）
     NSMutableArray *sel = [NSMutableArray array], *unsel = [NSMutableArray array];
     for (NSDictionary *a in raw) {
+        if (![a isKindOfClass:[NSDictionary class]]) continue;
         NSMutableDictionary *m = [a mutableCopy];
         if (!m[@"inWidget"]) m[@"inWidget"] = @YES;
         [m[@"inWidget"] boolValue] ? [sel addObject:m] : [unsel addObject:m];
     }
-    // 已添加的排在前面（App 内顺序，直跳认图标/排序参考），未添加的在后面
     [sel addObjectsFromArray:unsel];
     return sel;
 }
 static void SaveActions(NSArray *list) {
-    NSData *d = [NSJSONSerialization dataWithJSONObject:list options:0 error:nil];
+    double ts = [NSDate date].timeIntervalSince1970;
+    NSData *env = [NSJSONSerialization dataWithJSONObject:@{@"ts": @(ts), @"actions": list} options:0 error:nil];
+    NSData *legacy = [NSJSONSerialization dataWithJSONObject:list options:0 error:nil];
+    gEnvelopeData = env;
     NSUserDefaults *g = GroupDefaults();
-    [g setObject:d forKey:kKey];
-    [g synchronize];
-    [[NSUserDefaults standardUserDefaults] setObject:d forKey:kKey];
-    [[NSUserDefaults standardUserDefaults] synchronize];
-    // v1.9：WidgetCenter 是 Swift-only，ObjC 运行时调不到（旧写法从没生效，
-    // 图标靠 15 分钟 timeline 兜底才变）。改调编入主 App 的 Swift helper
-    // PinWidgetReloader.reloadAll，保存后小组件实时刷新。
-    // App Group 未生效时 widget 读不到这份数据、显示默认动作
-    // （界面不红字提醒，v2.5 用户令）。
+    [g setObject:env forKey:kKeyV2]; [g setObject:legacy forKey:kKey]; [g synchronize];
+    NSURL *f = GroupFileURL(); if (f) [env writeToURL:f atomically:YES];
+    NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
+    [std setObject:env forKey:kKeyV2]; [std setObject:legacy forKey:kKey]; [std synchronize];
+    StartSyncServer();
+    // 保存后留一小段后台时间，让小组件刷新时能连上本机同步口取新存档
+    static UIBackgroundTaskIdentifier bg; // 0=无，UIBackgroundTaskInvalid 非编译期常量不能作静态初值
+    if (bg) { [[UIApplication sharedApplication] endBackgroundTask:bg]; bg = 0; }
+    bg = [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"PinSync" expirationHandler:^{
+        [[UIApplication sharedApplication] endBackgroundTask:bg]; bg = 0;
+    }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(20 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (bg) { [[UIApplication sharedApplication] endBackgroundTask:bg]; bg = 0; }
+    });
+    Class reloader = NSClassFromString(@"PinWidgetReloader");
+    if ([reloader respondsToSelector:@selector(reloadAll)])
+        [reloader performSelector:@selector(reloadAll)];
+}
+// 回前台：开同步口 + 刷小组件（装新版后不用改动作，小组件立刻认新存档）
+static void PinSyncForeground(void) {
+    StartSyncServer();
     Class reloader = NSClassFromString(@"PinWidgetReloader");
     if ([reloader respondsToSelector:@selector(reloadAll)])
         [reloader performSelector:@selector(reloadAll)];
@@ -204,6 +288,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [super viewDidLoad];
     self.title = @"快捷跳转";
     self.actions = LoadActions();
+    SaveActions(self.actions); // v3.5 首开播种/旧存档迁移三通道 + 刷小组件
     self.tableView.rowHeight = 60;
     self.tableView.backgroundColor = CNCNCanvas();
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
@@ -226,10 +311,10 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 // 移除（v2.6 添加路），只有添加的才在小组件展示。
 - (void)buildHeader {
     CGFloat w = UIScreen.mainScreen.bounds.size.width;
-    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,52)];
+    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,66)];
     hdr.backgroundColor = CNCNCanvas();
-    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(16,10,w-32,36)];
-    self.statusLabel.numberOfLines = 2;
+    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(16,8,w-32,52)];
+    self.statusLabel.numberOfLines = 3;
     self.statusLabel.font = [UIFont systemFontOfSize:12];
     self.statusLabel.textColor = CNCNSecondary();
     self.statusLabel.text = @"负一屏编辑添加「快捷跳转」直跳不回 App（iOS 17 以下）；桌面小组件点按转跳。下方绿色 + 添加、绿色 ✓ 移除";
@@ -256,7 +341,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         else if (url) t = @"✓ 小组件已添加，下方绿色 + 添加动作、绿色 ✓ 移除，左上「编辑」拖动排序";
         else if (direct) t = @"直跳旧位已失效：长按删掉，重新添加「快捷跳转」";
         else t = @"还没添加：负一屏底部「编辑」添加「快捷跳转」直跳（iOS 17 以下），或长按桌面添加小组件";
-        ws.statusLabel.text = t;
+        ws.statusLabel.text = [t stringByAppendingString:GroupAvailable() ? @"\n同步：App Group 已生效" : @"\n同步：App Group 未生效（签名去权限），已走本机直连，打开本 App 时小组件更新"];
         ws.statusLabel.textColor = CNCNSecondary();
     };
     // 签后自检：appex 被签名工具丢弃时当场明示
@@ -283,7 +368,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.4 修删空回默认：删完动作小组件不再冒出默认 8 个，空就是空。负一屏 Today 直跳（iOS 17 以下）、桌面 WidgetKit 转跳照旧。版本 3.4";
+    return @"v3.5 修同步：小组件不再冒默认 8 个，App Group 被签名去掉时走本机直连同步。版本 3.5";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -506,7 +591,7 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
     if (u) [[self appDelegate] handleJumpURL:u];
 }
 - (void)sceneWillResignActive:(UIScene *)scene { [[self appDelegate] showCover]; }
-- (void)sceneDidBecomeActive:(UIScene *)scene { [[self appDelegate] handleDidBecomeActive]; }
+- (void)sceneDidBecomeActive:(UIScene *)scene { PinSyncForeground(); [[self appDelegate] handleDidBecomeActive]; }
 @end
 int main(int argc, char *argv[]) {
     @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class])); }

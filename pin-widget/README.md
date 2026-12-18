@@ -1,4 +1,4 @@
-# 快捷跳转 v3.4
+# 快捷跳转 v3.5
 
 照 Pin 样式的小组件 URL 跳转：主 App 编辑动作（名称/URL Scheme/图标/颜色），桌面小组件图标网格点按跳转。
 
@@ -7,7 +7,7 @@
 - 默认动作：微信/支付宝/扫一扫/淘宝/抖音/小红书/设置/相机
 - 小组件小 4 个（2 列）、中 10 个（5 列）、大 20 个（5 列），图标 38pt
 - 「快捷跳转」小组件点按走 Link 转跳 pinwidget://（自定义 scheme 深链，闪浅色页一下）；v1.6 新增 iOS 27「快捷直跳」小组件：RunSystemShortcutIntent 系统直跳不闪，长按编辑小组件亲自选 App/快捷指令（系统限制，主 App 列表不能自动同步、图标显示名称）；v1.7 修 iOS 27 SDK 强制 UIScene 生命周期（v1.6 启动闪退）
-- 软件内显示版本 3.4
+- 软件内显示版本 3.5
 - 构建：GitHub Actions xcode-27 runner 跑 build-mac.sh（无 App Intents，不再生成元数据）
 
 - v1.8：后台快照改显示列表（去遮罩/空白根视图）；自定义图标改 36pt 圆角小图标+小组件预览网格（照启动器样式）；直跳小组件排第一并标注推荐，旧 URL 小组件标注会闪
@@ -35,3 +35,5 @@
 
 - v3.4：修删空回默认——主 App/WidgetKit/Today 三处读取都把空数组当无存档，动作删完小组件又显示默认 8 个。改为存档存在即以存档为准（空就是空、显示添加提示），只有从没存过才给默认；保存时双份 synchronize 后 reloadAllTimelines 同步刷新
 - v3.3：学 PIN 的老式 Today 小组件（用户视频实证 iOS 16 负一屏点 PIN 图标直接进淘宝/邮箱/文件，不回 PIN）——那不是快捷指令也不是 iOS 27 直跳，是 iOS 8-17 的 Today 扩展（NCWidgetProviding，活 UIKit 视图），点按 `[extensionContext openURL:目标]` 直接跳别的 App。新增 today/TodayViewController.m + PinTodayExtension.appex（com.donk.pinwidget.today，com.apple.widget-extension），五列网格收起 10/展开 20（显示更多），数据与桌面版共用 App Group 已添加动作、自定义图标照旧，无存档默认 8 个。限制：iOS 18 起系统移除老式 Today 扩展，主力机 iOS 27 负一屏不会出现（桌面 WidgetKit 版照旧转跳闪一下）；测试机 iOS 16.5 负一屏底部「编辑」添加「快捷跳转」即直跳。不 import NotificationCenter 头（自声明 category+weak link），新 SDK 删头也能编
+
+- v3.5：修 App Group 同步（v3.4 删空后小组件仍冒默认 8 个实证）——共享存档没到小组件：签名去掉 App Group 权限时主 App 写 standard、小组件读自己 standard 永远默认，placeholder 还返回默认、启动不重刷。改信封存档 {ts,actions} 三通道（group defaults/group 容器文件/standard）认最新；主 App 本机开 127.0.0.1:18923 同步口，小组件/Today 刷新时直连取最新并缓存进自己沙盒，不依赖 App Group；小组件/Today/placeholder 无存档显示添加提示、永不回默认，默认只由主 App 首开播种；启动/回前台重存+刷小组件，状态行灰字明示 App Group 是否生效。打开主 App 后小组件即同步，删空就是空
