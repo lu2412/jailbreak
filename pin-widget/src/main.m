@@ -105,9 +105,35 @@ static UIBackgroundTaskIdentifier gSyncBG = 0;
 // 回前台/退后台按「已取走 ts < 当前 ts」判断补刷（节流 20 秒）；
 // 状态行显示已添加数/存档时间/小组件取走数与时间，用户一眼能报。
 static NSString *CanonicalJSON(id obj) {
-    NSData *d = [NSJSONSerialization dataWithJSONObject:obj
-        options:NSJSONWritingSortedKeys error:nil];
+    if (!obj || ![NSJSONSerialization isValidJSONObject:obj]) return nil;
+    NSData *d = nil;
+    @try { d = [NSJSONSerialization dataWithJSONObject:obj
+        options:NSJSONWritingSortedKeys error:nil]; } @catch (NSException *e) { return nil; }
     return d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+}
+// v3.20 闪退定责：InstalledVC fetchIcon 回调时页面已退出，ws.actions
+// 为 nil 还 SaveActions，dataWithJSONObject 抛异常 SIGABRT。保存前
+// 一律清洗：只留字符串/数字/布尔，NSData 转 base64、NSURL 转字符串，
+// 其余丢弃；list 为 nil 直接返回不存。
+static NSMutableArray *PinSanitizeActions(NSArray *list) {
+    if (![list isKindOfClass:[NSArray class]]) return nil;
+    NSMutableArray *out = [NSMutableArray array];
+    for (id a in list) {
+        if (![a isKindOfClass:[NSDictionary class]]) continue;
+        NSMutableDictionary *m = [NSMutableDictionary dictionary];
+        for (id k in a) {
+            if (![k isKindOfClass:[NSString class]]) continue;
+            id v = a[k];
+            if ([v isKindOfClass:[NSString class]] || [v isKindOfClass:[NSNumber class]])
+                m[k] = v;
+            else if ([v isKindOfClass:[NSData class]])
+                m[k] = [(NSData *)v base64EncodedStringWithOptions:0];
+            else if ([v isKindOfClass:[NSURL class]])
+                m[k] = [(NSURL *)v absoluteString] ?: @"";
+        }
+        [out addObject:m];
+    }
+    return out;
 }
 // v3.17 瘦身：主 App 去 Swift。WidgetCenter 是 Swift-only 类，旧版靠
 // 编入 WidgetReloader.swift 调用，代价是冷启动 dyld 要加载整套 Swift
@@ -300,7 +326,9 @@ static NSMutableArray *LoadActions(void) {
     [sel addObjectsFromArray:unsel];
     return sel;
 }
-static void SaveActionsForce(NSArray *list, BOOL force) {
+static void SaveActionsForce(NSArray *rawList, BOOL force) {
+    NSMutableArray *list = PinSanitizeActions(rawList);
+    if (!list) return;
     // id 唯一化（编辑/新增路径也走这里，一处兜底）
     NSMutableSet *seenIDs = [NSMutableSet set];
     for (id a in list) {
@@ -732,6 +760,7 @@ static NSArray *PinInstalledCatalog(void) {
 // 下载缩 120 存 icon 再 SaveActions 同步；失败静默留符号图标。
 - (void)fetchIconFor:(NSMutableDictionary *)m {
     if (m[@"icon"]) return;
+    NSMutableArray *actions = self.actions;
     NSURLComponents *c = [NSURLComponents componentsWithString:@"https://itunes.apple.com/search"];
     c.queryItems = @[[NSURLQueryItem queryItemWithName:@"term" value:m[@"name"] ?: @""],
                      [NSURLQueryItem queryItemWithName:@"entity" value:@"software"],
@@ -757,8 +786,10 @@ static NSArray *PinInstalledCatalog(void) {
                     UIImage *small = UIGraphicsGetImageFromCurrentImageContext();
                     UIGraphicsEndImageContext();
                     if (!small) return;
-                    m[@"icon"] = [UIImageJPEGRepresentation(small, 0.85) base64EncodedStringWithOptions:0];
-                    SaveActions(ws.actions);
+                    NSString *b64 = [UIImageJPEGRepresentation(small, 0.85) base64EncodedStringWithOptions:0];
+                    if (!b64.length) return;
+                    m[@"icon"] = b64;
+                    SaveActions(actions);
                     if (ws.onChange) ws.onChange();
                     [ws.tableView reloadData];
                 });
@@ -873,7 +904,7 @@ static NSArray *PinInstalledCatalog(void) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.19：已装检测——常用名单逐个探，探到的点按一键添加进小组件。版本 3.19";
+    return @"v3.20：修已安装取图标闪退。版本 3.20";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];

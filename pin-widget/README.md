@@ -1,3 +1,4 @@
+- v3.20 修闪退：v3.19 已安装取图标回调时页面已退出，ws.actions 为 nil 还 SaveActions，NSJSONSerialization 抛异常 SIGABRT（.ips 实证）。保存前清洗动作只留字符串/数字/布尔，NSData 转 base64、NSURL 转字符串，list 为 nil 不存；fetchIcon 强引用 actions。直跳 appex 在包：小组件库「快捷直跳」，添加时选应用。未真机验。
 - v3.19 已装检测：主 App「已安装」入口，内置 42 个常用 App 名单（名称+scheme）逐个 canOpenURL 探，LSApplicationQueriesSchemes 同步 42 个（上限 50 内）；只显示探到的，点按一键加成动作进小组件并顺带 App Store 取图标，探不到明示，不在名单里的手动添加照旧。未真机验。
 - v3.18 修跳两遍：转跳单飞（openInFlight+代次），didBecomeActive 只在首跳明确失败或超时2秒未回调时补跳，成功回调清 pending。
 - v3.17 瘦身启动：主 App 去 Swift（删 WidgetReloader.swift），WidgetCenter 定向刷新改 dlopen WidgetKit 直调 Swift ABI 符号（small string 传 kind），只在 reload 时加载；主二进制只链 UIKit/Foundation，构建脚本校验无 libswift。状态行不再查桌面 kinds，靠同步诊断判读。
