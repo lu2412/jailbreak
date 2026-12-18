@@ -796,9 +796,51 @@ static NSArray *PinInstalledCatalog(void) {
 }
 @end
 
-@interface ListVC : UITableViewController
+
+// v3.22 顶部已添加框：四列图标网格（参考图），常规不显红减号，
+// 编辑态才显；长按进编辑，编辑态长按拖动排序。
+@interface PinGridCell : UICollectionViewCell
+@property (nonatomic, strong) UIImageView *iconView;
+@property (nonatomic, strong) UILabel *nameLabel;
+@property (nonatomic, strong) UIButton *minusBtn;
+@end
+@implementation PinGridCell
+- (instancetype)initWithFrame:(CGRect)f {
+    if ((self = [super initWithFrame:f])) {
+        self.iconView = [[UIImageView alloc] init];
+        self.iconView.contentMode = UIViewContentModeScaleAspectFill;
+        [self.contentView addSubview:self.iconView];
+        self.nameLabel = [[UILabel alloc] init];
+        self.nameLabel.font = [UIFont systemFontOfSize:11];
+        self.nameLabel.textColor = CNCNText();
+        self.nameLabel.textAlignment = NSTextAlignmentCenter;
+        self.nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        [self.contentView addSubview:self.nameLabel];
+        self.minusBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        [self.minusBtn setImage:[UIImage systemImageNamed:@"minus.circle.fill"] forState:UIControlStateNormal];
+        self.minusBtn.tintColor = [UIColor systemRedColor];
+        self.minusBtn.backgroundColor = CNCNCanvas();
+        self.minusBtn.layer.cornerRadius = 11;
+        self.minusBtn.hidden = YES;
+        [self.contentView addSubview:self.minusBtn];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.contentView.bounds.size.width;
+    self.iconView.frame = CGRectMake((w-48)/2, 4, 48, 48);
+    self.nameLabel.frame = CGRectMake(0, 56, w, 16);
+    self.minusBtn.frame = CGRectMake((w-48)/2-8, -2, 22, 22);
+}
+@end
+
+@interface ListVC : UITableViewController <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout>
 @property (nonatomic, strong) NSMutableArray *actions;
 @property (nonatomic, strong) UIView *dock;
+@property (nonatomic, strong) UICollectionView *grid;
+@property (nonatomic, strong) UIView *gridBox;
+@property (nonatomic, strong) UILabel *gridEmpty;
 @end
 @implementation ListVC
 - (void)viewDidLoad {
@@ -835,7 +877,119 @@ static NSArray *PinInstalledCatalog(void) {
 // 头部只剩状态行（v2.8 按用户令删预览区，不恢复）。
 // v3.2 恢复 URL 小组件：下方列表绿色 + 添加到小组件、绿色 ✓ 点按
 // 移除（v2.6 添加路），只有添加的才在小组件展示。
-- (void)buildHeader {}
+- (NSArray *)addedActions {
+    NSMutableArray *r = [NSMutableArray array];
+    for (NSDictionary *a in self.actions) if ([a[@"inWidget"] boolValue]) [r addObject:a];
+    return r;
+}
+- (NSArray *)unaddedActions {
+    NSMutableArray *r = [NSMutableArray array];
+    for (NSDictionary *a in self.actions) if (![a[@"inWidget"] boolValue]) [r addObject:a];
+    return r;
+}
+- (void)buildHeader {
+    CGFloat w = UIScreen.mainScreen.bounds.size.width;
+    NSUInteger n = [self addedActions].count;
+    NSUInteger rows = n ? (n + 3) / 4 : 1;
+    CGFloat boxH = rows * 78 + 20;
+    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,w,boxH+24)];
+    hdr.backgroundColor = CNCNCanvas();
+    self.gridBox = [[UIView alloc] initWithFrame:CGRectMake(16,12,w-32,boxH)];
+    self.gridBox.backgroundColor = CNCNSurface();
+    self.gridBox.layer.cornerRadius = 20;
+    self.gridBox.layer.cornerCurve = @"continuous";
+    [hdr addSubview:self.gridBox];
+    UICollectionViewFlowLayout *fl = [[UICollectionViewFlowLayout alloc] init];
+    CGFloat itemW = (w-32-24-18) / 4;
+    fl.itemSize = CGSizeMake(itemW, 76);
+    fl.minimumInteritemSpacing = 6;
+    fl.minimumLineSpacing = 2;
+    fl.sectionInset = UIEdgeInsetsMake(10,12,10,12);
+    self.grid = [[UICollectionView alloc] initWithFrame:self.gridBox.bounds collectionViewLayout:fl];
+    self.grid.backgroundColor = [UIColor clearColor];
+    self.grid.dataSource = self;
+    self.grid.delegate = self;
+    self.grid.scrollEnabled = NO;
+    [self.grid registerClass:[PinGridCell class] forCellWithReuseIdentifier:@"g"];
+    UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(gridLongPress:)];
+    lp.minimumPressDuration = 0.35;
+    [self.grid addGestureRecognizer:lp];
+    [self.gridBox addSubview:self.grid];
+    self.gridEmpty = [[UILabel alloc] initWithFrame:self.gridBox.bounds];
+    self.gridEmpty.text = @"暂无";
+    self.gridEmpty.font = [UIFont systemFontOfSize:13];
+    self.gridEmpty.textColor = CNCNSecondary();
+    self.gridEmpty.textAlignment = NSTextAlignmentCenter;
+    self.gridEmpty.hidden = n > 0;
+    [self.gridBox addSubview:self.gridEmpty];
+    self.tableView.tableHeaderView = hdr;
+    [self.grid reloadData];
+}
+- (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)s {
+    return (NSInteger)[self addedActions].count;
+}
+- (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
+    PinGridCell *c = [cv dequeueReusableCellWithReuseIdentifier:@"g" forIndexPath:ip];
+    NSDictionary *a = [self addedActions][ip.item];
+    c.iconView.image = PinIconImage(a, 48);
+    c.nameLabel.text = a[@"name"];
+    c.minusBtn.hidden = !self.editing;
+    c.minusBtn.tag = ip.item;
+    [c.minusBtn removeTarget:nil action:NULL forControlEvents:UIControlEventTouchUpInside];
+    [c.minusBtn addTarget:self action:@selector(gridMinusTap:) forControlEvents:UIControlEventTouchUpInside];
+    return c;
+}
+- (void)removeAddedAt:(NSInteger)item {
+    NSArray *added = [self addedActions];
+    if (item < 0 || item >= (NSInteger)added.count) return;
+    NSMutableDictionary *a = added[item];
+    a[@"inWidget"] = @NO;
+    SaveActions(self.actions);
+    [self buildHeader];
+    [self.tableView reloadData];
+}
+- (void)gridMinusTap:(UIButton *)b { [self removeAddedAt:b.tag]; }
+- (void)collectionView:(UICollectionView *)cv didSelectItemAtIndexPath:(NSIndexPath *)ip {
+    if (self.editing) { [self removeAddedAt:ip.item]; return; }
+    NSURL *u = [NSURL URLWithString:[self addedActions][ip.item][@"url"]];
+    if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+}
+- (void)gridLongPress:(UILongPressGestureRecognizer *)g {
+    NSIndexPath *ip = [self.grid indexPathForItemAtPoint:[g locationInView:self.grid]];
+    if (!self.editing) {
+        if (g.state == UIGestureRecognizerStateBegan && ip) [self setEditing:YES animated:YES];
+        return;
+    }
+    switch (g.state) {
+        case UIGestureRecognizerStateBegan:
+            if (ip) [self.grid beginInteractiveMovementForItemAtIndexPath:ip];
+            break;
+        case UIGestureRecognizerStateChanged:
+            [self.grid updateInteractiveMovementTargetPosition:[g locationInView:self.grid]];
+            break;
+        case UIGestureRecognizerStateEnded:
+            [self.grid endInteractiveMovement];
+            break;
+        default:
+            [self.grid cancelInteractiveMovement];
+            break;
+    }
+}
+- (BOOL)collectionView:(UICollectionView *)cv canMoveItemAtIndexPath:(NSIndexPath *)ip { return self.editing; }
+- (void)collectionView:(UICollectionView *)cv moveItemAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
+    NSMutableArray *added = [[self addedActions] mutableCopy];
+    id a = added[from.item];
+    [added removeObjectAtIndex:from.item];
+    [added insertObject:a atIndex:to.item];
+    NSUInteger k = 0;
+    for (NSUInteger i = 0; i < self.actions.count; i++)
+        if ([self.actions[i][@"inWidget"] boolValue]) self.actions[i] = added[k++];
+    SaveActions(self.actions);
+}
+- (void)setEditing:(BOOL)editing animated:(BOOL)animated {
+    [super setEditing:editing animated:animated];
+    [self.grid reloadData];
+}
 - (void)buildDock {
     // v2.3 简约版去掉悬浮 dock，保留空实现兼容各处调用
     [self.dock removeFromSuperview];
@@ -846,18 +1000,19 @@ static NSArray *PinInstalledCatalog(void) {
 - (void)refreshWidgetStatus {}
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [self refreshWidgetStatus];
+    [self buildHeader];
+    [self.tableView reloadData];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
-    return s == 0 ? (NSInteger)self.actions.count : 2;
+    return s == 0 ? (NSInteger)[self unaddedActions].count : 2;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
-    return s == 0 ? @"全部动作" : nil;
+    return nil;
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"版本 3.21";
+    return @"版本 3.22";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -871,25 +1026,24 @@ static NSArray *PinInstalledCatalog(void) {
         c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         return c;
     }
-    NSDictionary *a = self.actions[ip.row];
+    NSDictionary *a = [self unaddedActions][ip.row];
     c.textLabel.text = a[@"name"];
     c.detailTextLabel.text = a[@"url"];
     c.imageView.image = PinIconImage(a, 40);
     // 右侧绿色 +/✓ 添加移除（v2.6 路）+ ⓘ 编辑
     UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0,0,72,36)];
-    BOOL inW = [a[@"inWidget"] boolValue];
     UIButton *togB = [UIButton buttonWithType:UIButtonTypeSystem];
     togB.frame = CGRectMake(0,3,36,30);
-    [togB setImage:[UIImage systemImageNamed:inW ? @"checkmark.circle.fill" : @"plus.circle.fill"] forState:UIControlStateNormal];
+    [togB setImage:[UIImage systemImageNamed:@"plus.circle.fill"] forState:UIControlStateNormal];
     togB.tintColor = [UIColor systemGreenColor];
-    togB.tag = ip.row;
+    togB.tag = (NSInteger)[self.actions indexOfObject:a];
     [togB addTarget:self action:@selector(toggleTap:) forControlEvents:UIControlEventTouchUpInside];
     [acc addSubview:togB];
     UIButton *infoB = [UIButton buttonWithType:UIButtonTypeSystem];
     infoB.frame = CGRectMake(36,3,36,30);
     [infoB setImage:[UIImage systemImageNamed:@"info.circle"] forState:UIControlStateNormal];
     infoB.tintColor = CNCNSecondary();
-    infoB.tag = ip.row;
+    infoB.tag = (NSInteger)[self.actions indexOfObject:a];
     [infoB addTarget:self action:@selector(infoTap:) forControlEvents:UIControlEventTouchUpInside];
     [acc addSubview:infoB];
     c.accessoryView = acc;
@@ -899,10 +1053,10 @@ static NSArray *PinInstalledCatalog(void) {
 - (void)infoTap:(UIButton *)b { [self editIndex:b.tag]; }
 - (void)toggleTap:(UIButton *)b {
     NSMutableDictionary *a = self.actions[b.tag];
-    a[@"inWidget"] = @(![a[@"inWidget"] boolValue]);
+    a[@"inWidget"] = @YES;
     SaveActions(self.actions);
+    [self buildHeader];
     [self.tableView reloadData];
-    [self refreshWidgetStatus];
 }
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [t deselectRowAtIndexPath:ip animated:YES];
@@ -911,12 +1065,12 @@ static NSArray *PinInstalledCatalog(void) {
             InstalledVC *vc = [[InstalledVC alloc] initWithStyle:UITableViewStylePlain];
             vc.actions = self.actions;
             __weak typeof(self) ws = self;
-            vc.onChange = ^{ [ws.tableView reloadData]; [ws refreshWidgetStatus]; };
+            vc.onChange = ^{ [ws buildHeader]; [ws.tableView reloadData]; };
             [self.navigationController pushViewController:vc animated:YES];
         } else [self add];
         return;
     }
-    NSURL *u = [NSURL URLWithString:self.actions[ip.row][@"url"]];
+    NSURL *u = [NSURL URLWithString:[self unaddedActions][ip.row][@"url"]];
     if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
         if (!ok) {
             UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:@"无对应 App" preferredStyle:UIAlertControllerStyleAlert];
@@ -926,19 +1080,13 @@ static NSArray *PinInstalledCatalog(void) {
     }];
 }
 - (BOOL)tableView:(UITableView *)t canEditRowAtIndexPath:(NSIndexPath *)ip { return ip.section == 0; }
-- (BOOL)tableView:(UITableView *)t canMoveRowAtIndexPath:(NSIndexPath *)ip { return ip.section == 0; }
-- (void)tableView:(UITableView *)t moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
-    if (from.section != 0 || to.section != 0) return;
-    id a = self.actions[from.row];
-    [self.actions removeObjectAtIndex:from.row];
-    [self.actions insertObject:a atIndex:to.row];
-    SaveActions(self.actions);
-}
+- (BOOL)tableView:(UITableView *)t canMoveRowAtIndexPath:(NSIndexPath *)ip { return NO; }
+
 - (void)tableView:(UITableView *)t commitEditingStyle:(UITableViewCellEditingStyle)s forRowAtIndexPath:(NSIndexPath *)ip {
-    if (s == UITableViewCellEditingStyleDelete) {
-        [self.actions removeObjectAtIndex:ip.row]; SaveActions(self.actions);
+    if (s == UITableViewCellEditingStyleDelete && ip.section == 0) {
+        [self.actions removeObject:[self unaddedActions][ip.row]]; SaveActions(self.actions);
         [t deleteRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationAutomatic];
-        [self buildHeader]; [self buildDock];
+        [self buildHeader];
     }
 }
 - (void)add { [self editIndex:-1]; }
