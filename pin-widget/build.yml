@@ -1,12 +1,32 @@
 name: build-pinwidget
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [pin-widget-build]
+    paths:
+      - "pin-widget/**"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+concurrency:
+  group: build-pinwidget-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
+    if: github.ref == 'refs/heads/pin-widget-build'
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify PinWidget paths (not Theos)
+        run: |
+          test -f pin-widget/build-mac.sh
+          test -f pin-widget/src/main.m
+          grep -q "PinWidget" pin-widget/build-mac.sh
+          echo "branch=$GITHUB_REF sha=$GITHUB_SHA"
+          ls pin-widget
       - run: bash pin-widget/build-mac.sh
       - uses: actions/upload-artifact@v4
         with:
           name: PinWidget
           path: pin-widget/PinWidget.ipa
+          if-no-files-found: error

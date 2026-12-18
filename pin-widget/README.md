@@ -1,4 +1,4 @@
-# 快捷跳转 v3.9
+# 快捷跳转 v3.10
 
 照 Pin 样式的小组件 URL 跳转：主 App 编辑动作（名称/URL Scheme/图标/颜色），桌面小组件图标网格点按跳转。
 
@@ -7,7 +7,7 @@
 - 默认动作：微信/支付宝/扫一扫/淘宝/抖音/小红书/设置/相机
 - 小组件小 4 个（2 列）、中 10 个（5 列）、大 20 个（5 列），图标 38pt
 - 「快捷跳转」小组件点按走 Link 转跳 pinwidget://（自定义 scheme 深链，闪浅色页一下）；v1.6 新增 iOS 27「快捷直跳」小组件：RunSystemShortcutIntent 系统直跳不闪，长按编辑小组件亲自选 App/快捷指令（系统限制，主 App 列表不能自动同步、图标显示名称）；v1.7 修 iOS 27 SDK 强制 UIScene 生命周期（v1.6 启动闪退）
-- 软件内显示版本 3.9
+- 软件内显示版本 3.10
 - 构建：GitHub Actions xcode-27 runner 跑 build-mac.sh（直跳 appex 生成 App Intents 元数据）
 
 - v1.8：后台快照改显示列表（去遮罩/空白根视图）；自定义图标改 36pt 圆角小图标+小组件预览网格（照启动器样式）；直跳小组件排第一并标注推荐，旧 URL 小组件标注会闪
@@ -45,3 +45,5 @@
 - v3.8：修 v3.7 编译失败——元数据生成回退手写 swiftc -emit-const-values，出 2 字节空数组，appintentsmetadataprocessor 报 Extracted no relevant symbols（v1.6 已实证此路不通）。恢复 flowflow 配方：直跳源码装进 SPM 包用 xcodebuild 编一遍，从 DerivedData 收割 Xcode 生成的 .swiftconstvalues 再喂 processor，校验意图与 shortcut 参数都在。功能同 v3.7，未真机验
 
 - v3.9：修 v3.8 编译失败 AppIntent unresolved——DirectWidget import 顺序 AppIntents 居首、全部类型显式 @available(iOS 27.0, *)、配置意图显式 AppIntent+WidgetConfigurationIntent 双 conformance 不靠继承推断；Widget.swift 改 #if canImport(AppIntents) 条件导入、OpenURLIntent 分支同守卫；build-mac.sh 直跳 appex 显式 -framework AppIntents/WidgetKit/SwiftUI、URL appex -weak_framework AppIntents（部署 14，框架 iOS 16+）、SPM 包 linkerSettings 声明三框架、xcodebuild 写死 IPHONEOS_DEPLOYMENT_TARGET=27.0、processor 带 --bundle-identifier com.donk.pinwidget.direct。功能同 v3.8，未真机验
+
+- v3.10：修编译跑错 workflow——build.yml 触发限制为 pin-widget-build 分支 + pin-widget/** 路径（原 on:[push] 无限制、文件名 build.yml 与 Theos 构建同名易混），job 加分支守卫与 pin-widget/build-mac.sh 存在校验、artifact 缺失报错；功能同 v3.9，未真机验
