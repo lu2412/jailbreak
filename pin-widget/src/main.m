@@ -319,7 +319,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     self.statusLabel.font = [UIFont systemFontOfSize:12];
     // v2.5：去掉红色 App Group 提醒，状态行只讲直接跳转（灰色次要字）
     self.statusLabel.textColor = CNCNSecondary();
-    self.statusLabel.text = @"直接跳转：桌面添加「快捷直跳」，长按编辑选应用，点按不回本 App";
+    self.statusLabel.text = @"只留系统直跳：桌面添加「快捷直跳」，长按编辑选应用并排序，点按不回本 App，不用同步";
     [hdr addSubview:self.statusLabel];
     self.tableView.tableHeaderView = hdr;
     [self refreshWidgetStatus];
@@ -338,9 +338,9 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         BOOL direct = [kinds containsObject:@"PinWidgetDirect"];
         BOOL old = [kinds containsObject:@"PinWidget"];
         NSString *t;
-        if (direct && old) t = @"桌面两个小组件都在：点「快捷直跳」不闪，旧的会回本 App，建议删掉旧的";
+        if (direct && old) t = @"桌面还有旧 URL 小组件（已下线）：删掉它，只留「快捷直跳」";
         else if (direct) t = @"✓ 桌面是「快捷直跳」，点按直接打开不回本 App";
-        else if (old) t = @"桌面还是旧 URL 小组件，所以点按先回本 App 再跳。长按桌面删掉它，添加「快捷直跳」再长按编辑选应用";
+        else if (old) t = @"桌面还是旧 URL 小组件（已下线，所以还回本 App）。长按桌面删掉它，添加「快捷直跳」再长按编辑选应用";
         else t = @"桌面还没添加小组件：长按桌面 → 添加「快捷直跳」（不闪）";
         ws.statusLabel.text = t;
         ws.statusLabel.textColor = CNCNSecondary();
@@ -456,7 +456,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"直接跳转为主（iOS 27）：桌面添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。下方列表是 URL 动作（自定义深链/图标），点绿色 + 添加到上方预览、点绿色 ✓ 移除；旧「快捷跳转」小组件走 URL 转跳会闪一下。点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.6";
+    return @"v2.7 只留系统直跳小组件，URL 转跳小组件已删：桌面删掉旧的，添加「快捷直跳」，长按它→编辑小组件→选应用并排序，点按直接打开不回本 App。选择和顺序由系统保存、图标认内置目录，不靠 App Group 同步；下方列表只作名称/图标参考。点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.7";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];

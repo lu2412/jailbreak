@@ -33,6 +33,33 @@ enum PinStore {
         PinAction(name: "相机", url: "camera://", symbol: "camera.fill", color: "007AFF"),
     ]
 
+    // v2.7 内置图标目录：只给直跳小组件按名称认图标/颜色，编进二进制、
+    // 不靠 App Group 同步；不在主 App 默认列表里出现。
+    static let catalog: [PinAction] = [
+        PinAction(name: "QQ", url: "", symbol: "bubble.left.and.bubble.right.fill", color: "12B7F5"),
+        PinAction(name: "微博", url: "", symbol: "eye.fill", color: "E6162D"),
+        PinAction(name: "京东", url: "", symbol: "cart.fill", color: "E1251B"),
+        PinAction(name: "拼多多", url: "", symbol: "bag.fill", color: "E02E24"),
+        PinAction(name: "美团", url: "", symbol: "takeoutbag.and.cup.and.straw.fill", color: "FFC300"),
+        PinAction(name: "饿了么", url: "", symbol: "fork.knife", color: "0097FF"),
+        PinAction(name: "高德地图", url: "", symbol: "map.fill", color: "0091FF"),
+        PinAction(name: "百度地图", url: "", symbol: "mappin.and.ellipse", color: "3385FF"),
+        PinAction(name: "网易云音乐", url: "", symbol: "music.note", color: "D33A31"),
+        PinAction(name: "QQ音乐", url: "", symbol: "music.note", color: "31C27C"),
+        PinAction(name: "哔哩哔哩", url: "", symbol: "play.tv.fill", color: "FB7299"),
+        PinAction(name: "知乎", url: "", symbol: "text.bubble.fill", color: "0066FF"),
+        PinAction(name: "闲鱼", url: "", symbol: "fish.fill", color: "FFE60F"),
+        PinAction(name: "滴滴出行", url: "", symbol: "car.fill", color: "FF7E00"),
+        PinAction(name: "12306", url: "", symbol: "tram.fill", color: "2B6CB0"),
+        PinAction(name: "相机", url: "", symbol: "camera.fill", color: "007AFF"),
+        PinAction(name: "照片", url: "", symbol: "photo.fill", color: "FF9500"),
+        PinAction(name: "备忘录", url: "", symbol: "note.text", color: "FFCC00"),
+        PinAction(name: "时钟", url: "", symbol: "clock.fill", color: "1C1C1E"),
+        PinAction(name: "天气", url: "", symbol: "cloud.sun.fill", color: "3A7BD5"),
+        PinAction(name: "Safari", url: "", symbol: "safari.fill", color: "006CFF"),
+        PinAction(name: "App Store", url: "", symbol: "bag.fill", color: "0D84FF"),
+    ]
+
     // 全部动作（App 内顺序：已添加在前=预览序，未添加在后）
     static func loadAll() -> [PinAction] {
         if let d = groupDefaults?.data(forKey: key),

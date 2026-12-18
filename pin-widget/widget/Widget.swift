@@ -11,111 +11,6 @@ enum CN {
     static let accent = Color(light: 0xFF5533, dark: 0xFF6A4A) // 番茄：只给直跳/你的动作
 }
 
-struct Entry: TimelineEntry {
-    let date: Date
-    let actions: [PinAction]
-}
-
-struct Provider: TimelineProvider {
-    func placeholder(in context: Context) -> Entry { Entry(date: Date(), actions: PinStore.defaults) }
-    func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-        completion(Entry(date: Date(), actions: PinStore.load()))
-    }
-    func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-        let entry = Entry(date: Date(), actions: PinStore.load())
-        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(900))))
-    }
-}
-
-// v1.4：AppIntent/OpenURLIntent 自定义 scheme 真机实证被拦（点按没反应），
-// 回 Link 转跳 pinwidget://open?u=<目标>，主 App 透明无界面立即转跳，闪一下最小化。
-struct CellView: View {
-    let a: PinAction
-    var body: some View {
-        VStack(spacing: 3) {
-            if let b64 = a.icon, let d = Data(base64Encoded: b64), let ui = UIImage(data: d) {
-                Image(uiImage: ui).resizable().scaledToFill()
-                    .frame(width: 38, height: 38).cornerRadius(11).clipped()
-            } else {
-                Image(systemName: a.symbol)
-                    .font(.system(size: 16))
-                    .foregroundColor(Color.white)
-                    .frame(width: 38, height: 38)
-                    .background(Color(hex: a.color))
-                    .cornerRadius(11)
-            }
-            Text(a.name).font(.system(size: 10, weight: .bold, design: .rounded)).foregroundColor(CN.secondary).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle()) // 整格可点，点间隙回主 App 是系统默认（v2.0 撑满命中区）
-    }
-}
-
-struct RowView: View {
-    let items: [PinAction]
-    let cols: Int
-    // 小组件 Link 的 URL 系统是交给主 App 的，不能直接塞外 App 的 scheme：
-    // 跳自家 pinwidget://open?u=<编码后的目标>，主 App 收到再转跳
-    func jumpURL(_ a: PinAction) -> URL? {
-        var c = URLComponents()
-        c.scheme = "pinwidget"
-        c.host = "open"
-        c.queryItems = [URLQueryItem(name: "u", value: a.url)]
-        return c.url
-    }
-    var body: some View {
-        HStack(spacing: 12) {
-            ForEach(items) { (a: PinAction) in
-                if let u = jumpURL(a) {
-                    Link(destination: u) { CellView(a: a) }
-                } else {
-                    CellView(a: a)
-                }
-            }
-            if items.count < cols {
-                ForEach(0..<(cols - items.count), id: \.self) { _ in
-                    Color.clear.frame(maxWidth: .infinity)
-                }
-            }
-        }
-    }
-}
-
-struct PinWidgetView: View {
-    @Environment(\.widgetFamily) var family: WidgetFamily
-    let entry: Entry
-    var body: some View {
-        let cols: Int = family == .systemSmall ? 2 : 5
-        let limit: Int = family == .systemSmall ? 4 : (family == .systemMedium ? 10 : 20)
-        let items: [PinAction] = Array(entry.actions.prefix(limit))
-        let rows: [[PinAction]] = stride(from: 0, to: items.count, by: cols).map {
-            Array(items[$0..<min($0 + cols, items.count)])
-        }
-        let content = Group {
-            if items.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "plus.circle").font(.system(size: 20))
-                    Text("打开 App，点 + 添加到小组件").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                VStack(spacing: 12) {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { pair in
-                        RowView(items: pair.element, cols: cols)
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 8)
-        if #available(iOS 17.0, *) {
-            content.containerBackground(CN.canvas, for: .widget)
-        } else {
-            content
-        }
-    }
-}
-
 extension Color {
     init(light: UInt64, dark: UInt64) {
         // Color(uiColor:) 是 iOS 15 API，部署目标 14 须守卫；14 回退浅色值
@@ -138,17 +33,6 @@ extension Color {
         self.init(red: Double((v >> 16) & 0xff) / 255,
                   green: Double((v >> 8) & 0xff) / 255,
                   blue: Double(v & 0xff) / 255)
-    }
-}
-
-struct PinWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "PinWidget", provider: Provider()) { (entry: Entry) in
-            PinWidgetView(entry: entry)
-        }
-        .configurationDisplayName("快捷跳转（URL转跳·会闪）")
-        .description("点图标按 URL 跳转 App")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
@@ -242,11 +126,19 @@ struct DirectWidgetView: View {
     private var cols: Int { family == .systemSmall ? 2 : 5 }
     private var limit: Int { family == .systemSmall ? 4 : (family == .systemMedium ? 10 : 20) }
     private var appActions: [PinAction] { PinStore.loadAll() }
+    // v2.7 不用 App Group 同步：直跳的选择与顺序由系统存在小组件配置里，
+    // 图标先认 App 同步过来的同名动作（Group 生效时），再认内置目录
+    // （编进小组件二进制，常见 App 不靠同步也有图标/颜色）。
+    private var iconActions: [PinAction] { appActions + PinStore.catalog }
 
     // 展示顺序按 App 内排序（同名动作在 App 里的位置），图标参考 App 内
     // 自定义图标/符号色；App 里没有同名的排后面保原序。跳转仍是
     // RunSystemShortcutIntent 直跳，排序/图标只是展示层。
     private var items: [SystemShortcut] {
+        // 无 App Group 时不按 App 内序重排，保用户在小组件编辑里的顺序
+        guard PinStore.groupAvailable else {
+            return Array(entry.configuration.shortcuts.prefix(limit))
+        }
         let actions: [PinAction] = appActions
         func appIndex(_ sc: SystemShortcut) -> Int {
             let key: String = sc.titleKey
@@ -282,7 +174,7 @@ struct DirectWidgetView: View {
 
     private func matched(for sc: SystemShortcut) -> PinAction? {
         let key: String = sc.titleKey
-        return appActions.first { (a: PinAction) -> Bool in
+        return iconActions.first { (a: PinAction) -> Bool in
             a.name.lowercased().trimmingCharacters(in: .whitespaces) == key
         }
     }
@@ -340,14 +232,55 @@ struct DirectWidget: Widget {
     }
 }
 
+// v2.7：只留系统直跳小组件，URL 转跳小组件删除——桌面旧的「快捷跳转」
+// 会失效，删掉重新添加「快捷直跳」即可，点按再不回主 App。
+// iOS 27 以下无 RunSystemShortcutIntent，只给占位提示，不做 URL 转跳。
+struct LegacyWidgetView: View {
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "bolt.fill").font(.system(size: 20)).foregroundColor(CN.accent)
+            Text("快捷直跳需 iOS 27").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 8)
+    }
+}
+
+struct LegacyProvider: TimelineProvider {
+    func placeholder(in context: Context) -> LegacyEntry { LegacyEntry(date: Date()) }
+    func getSnapshot(in context: Context, completion: @escaping (LegacyEntry) -> Void) {
+        completion(LegacyEntry(date: Date()))
+    }
+    func getTimeline(in context: Context, completion: @escaping (Timeline<LegacyEntry>) -> Void) {
+        completion(Timeline(entries: [LegacyEntry(date: Date())], policy: .never))
+    }
+}
+
+struct LegacyEntry: TimelineEntry { let date: Date }
+
+struct LegacyWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "PinWidgetLegacy", provider: LegacyProvider()) { _ in
+            if #available(iOS 17.0, *) {
+                LegacyWidgetView().containerBackground(CN.canvas, for: .widget)
+            } else {
+                LegacyWidgetView()
+            }
+        }
+        .configurationDisplayName("快捷直跳")
+        .description("iOS 27 直跳不闪")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
 @main
 struct PinWidgetBundle: WidgetBundle {
     var body: some Widget {
-        // v1.8：直跳排第一，添加小组件时默认先看到不闪的那个；
-        // 用户桌面旧的「快捷跳转」仍会回 App 转跳，需删掉换直跳
         if #available(iOS 27.0, *) {
             DirectWidget()
+        } else {
+            LegacyWidget()
         }
-        PinWidget()
     }
 }
