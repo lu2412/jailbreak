@@ -1,3 +1,4 @@
+- v3.18 修跳两遍：转跳单飞（openInFlight+代次），didBecomeActive 只在首跳明确失败或超时2秒未回调时补跳，成功回调清 pending。
 - v3.17 瘦身启动：主 App 去 Swift（删 WidgetReloader.swift），WidgetCenter 定向刷新改 dlopen WidgetKit 直调 Swift ABI 符号（small string 传 kind），只在 reload 时加载；主二进制只链 UIKit/Foundation，构建脚本校验无 libswift。状态行不再查桌面 kinds，靠同步诊断判读。
 # 快捷跳转 v3.16
 

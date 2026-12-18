@@ -709,7 +709,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.17：瘦身启动——主 App 去 Swift，冷启动不再加载整套 Swift 运行时，刷新小组件改运行时直调。版本 3.17";
+    return @"v3.18：修有时跳两遍——转跳单飞，首跳回调未回不补跳。版本 3.18";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -817,6 +817,9 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 @property (nonatomic, strong) NSURL *pendingURL;
 @property (nonatomic, assign) NSTimeInterval pendingAt;
 @property (nonatomic, assign) NSInteger openAttempts;
+@property (nonatomic, assign) BOOL openInFlight;
+@property (nonatomic, assign) NSTimeInterval openStartedAt;
+@property (nonatomic, assign) NSInteger jumpGeneration;
 @property (nonatomic, strong) UIView *coverView;
 @property (nonatomic, assign) BOOL uiBuilt;
 @property (nonatomic, copy) NSString *lastJumpKey;
@@ -885,6 +888,9 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
         target = url;
     }
     if (!target) { [self buildUI]; return; }
+    // v3.18 单飞：新目标开新一代，旧回调不得清新 pending
+    self.jumpGeneration++;
+    self.openInFlight = NO;
     self.pendingURL = target;
     self.pendingAt = now;
     self.openAttempts = 0;
@@ -900,18 +906,31 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
         PinSyncForeground();
         return;
     }
-    if (self.pendingURL) { [self openPending]; return; } // 转跳中：不建 UI、不刷小组件
+    if (self.pendingURL) {
+        // v3.18：首跳还在飞（回调未回）不补跳——旧版这里无条件补，
+        // 冷启动 willConnect 已跳、didBecomeActive 紧接着又跳 = 跳两遍。
+        // 只在明确失败（回调清 inFlight）或超时 2 秒未回调时才补。
+        if (self.openInFlight && PinNow() - self.openStartedAt < 2) return;
+        self.openInFlight = NO;
+        [self openPending];
+        return;
+    } // 转跳中：不建 UI、不刷小组件
     // 非转跳（手动打开/转跳成功后切回来）：这时才建界面+同步
     [self buildUI];
     PinSyncForeground();
 }
 - (void)openPending {
     NSURL *u = self.pendingURL;
-    if (!u) return;
+    if (!u || self.openInFlight) return; // 单飞：在飞不重发
+    self.openInFlight = YES;
+    self.openStartedAt = PinNow();
+    NSInteger gen = self.jumpGeneration;
     self.openAttempts++;
     __weak typeof(self) ws = self;
     static NSDictionary *opts; if (!opts) opts = @{};
     [[UIApplication sharedApplication] openURL:u options:opts completionHandler:^(BOOL ok) {
+        if (gen != ws.jumpGeneration) return; // 旧一代回调，丢弃
+        ws.openInFlight = NO;
         if (ok) { ws.pendingURL = nil; return; }
         // 第一次失败多半是发起太早（还没 active）：前台时立刻补开一次；
         // 还在 inactive 就留 pending 等 didBecomeActive 补开；已退后台不乱跳
