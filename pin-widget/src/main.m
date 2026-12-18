@@ -277,8 +277,8 @@ static UIColor *HexColor(NSString *hex) {
     if (!target) { [self buildUI]; [self hideCover]; return; }
     self.pendingURL = target;
     [self showCover];
-    // 不等 didBecomeActive、不加延迟：能开就立刻开，闪一下最短
-    [self openPending];
+    // 已 active 立刻开；未 active 等 didBecomeActive 那一刻开（不加额外延迟，闪一下最短且可靠）
+    if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) [self openPending];
 }
 - (void)applicationDidBecomeActive:(UIApplication *)app {
     if (self.pendingURL) [self openPending];
