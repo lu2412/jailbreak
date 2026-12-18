@@ -92,6 +92,8 @@ static NSString *gCurrentJSON = nil;      // 当前存档动作 JSON（v3.15：�
 static double gCurrentTS = 0;             // 当前存档 ts
 static NSInteger gWidgetPlaced = -1;      // -1 未知 / 0 桌面没放 / 1 已放（状态行查 kinds 时填）
 static NSDate *gLastReloadAt = nil;       // reload 节流，防回前台反复刷耗预算
+static NSInteger gColumns = 5;            // v3.23 列数 3-6，默认五列，随信封同步
+static NSInteger PinClampColumns(NSInteger c){ return c<3?3:(c>6?6:c); }
 static UIBackgroundTaskIdentifier gSyncBG = 0;
 // v3.15 定责（v3.14 真机仍只一个淘宝）：①用户旧版已全部添加，升级后
 // 内容没变，v3.14「没变不 bump 不 reload」从未把存档推给小组件；
@@ -204,7 +206,8 @@ static NSDictionary *ParseEnvelope(NSData *d) {
     if (!d) return nil;
     id o = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
     if ([o isKindOfClass:[NSDictionary class]] && [o[@"actions"] isKindOfClass:[NSArray class]])
-        return @{@"ts": @([o[@"ts"] doubleValue]), @"actions": o[@"actions"]};
+        return @{@"ts": @([o[@"ts"] doubleValue]), @"actions": o[@"actions"],
+                 @"columns": @(PinClampColumns([o[@"columns"] integerValue] ? [o[@"columns"] integerValue] : 5))};
     if ([o isKindOfClass:[NSArray class]]) return @{@"ts": @0, @"actions": o}; // v1 旧存档
     return nil;
 }
@@ -290,6 +293,9 @@ static NSMutableArray *LoadActions(void) {
     NSDictionary *best = nil;
     for (NSDictionary *e in cands)
         if (!best || [e[@"ts"] doubleValue] > [best[@"ts"] doubleValue]) best = e;
+    // v3.23 列数：信封优先，旧信封无列数时读偏好，默认五列
+    gColumns = PinClampColumns(best[@"columns"] ? [best[@"columns"] integerValue]
+                              : ([std integerForKey:@"pin_columns"] ? [std integerForKey:@"pin_columns"] : 5));
     NSArray *raw = best ? best[@"actions"] : PinDefaults(); // 从没存过才给默认（主 App 首开播种）
     // v3.6 预设补一次：已有存档也补进列表（未添加态），删后不重冒
     if (![std boolForKey:@"pin_presets_v36"]) {
@@ -341,7 +347,9 @@ static void SaveActionsForce(NSArray *rawList, BOOL force) {
     NSString *json = CanonicalJSON(list);
     NSUserDefaults *std = [NSUserDefaults standardUserDefaults];
     NSDictionary *stored = ParseEnvelope([std dataForKey:kKeyV2]);
-    BOOL changed = force || !stored || ![CanonicalJSON(stored[@"actions"]) isEqualToString:json];
+    gColumns = PinClampColumns(gColumns);
+    BOOL changed = force || !stored || ![CanonicalJSON(stored[@"actions"]) isEqualToString:json]
+        || [stored[@"columns"] integerValue] != gColumns;
     // 内容没变不 bump 不 reload（省预算）；force（新版首开）例外：
     // ts 强制大于旧存档并 reload，把存档推给还读旧缓存的小组件
     double now = [NSDate date].timeIntervalSince1970;
@@ -349,7 +357,8 @@ static void SaveActionsForce(NSArray *rawList, BOOL force) {
                         : [stored[@"ts"] doubleValue];
     if (ts <= 0) ts = now;
     gCurrentJSON = json; gCurrentTS = ts;
-    NSData *env = [NSJSONSerialization dataWithJSONObject:@{@"ts": @(ts), @"actions": list} options:0 error:nil];
+    NSData *env = [NSJSONSerialization dataWithJSONObject:@{@"ts": @(ts), @"actions": list, @"columns": @(gColumns)} options:0 error:nil];
+    [std setInteger:gColumns forKey:@"pin_columns"];
     NSData *legacy = [NSJSONSerialization dataWithJSONObject:list options:0 error:nil];
     @synchronized ([NSUserDefaults class]) { gEnvelopeData = env; }
     NSUserDefaults *g = GroupDefaults();
@@ -797,12 +806,13 @@ static NSArray *PinInstalledCatalog(void) {
 @end
 
 
-// v3.22 顶部已添加框：四列图标网格（参考图），常规不显红减号，
+// v3.23 顶部已添加框：默认五列与小组件同尺寸，列数 3-6 可调；常规不显红减号，
 // 编辑态才显；长按进编辑，编辑态长按拖动排序。
 @interface PinGridCell : UICollectionViewCell
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *nameLabel;
 @property (nonatomic, strong) UIButton *minusBtn;
+@property (nonatomic, assign) CGFloat iconSize;
 @end
 @implementation PinGridCell
 - (instancetype)initWithFrame:(CGRect)f {
@@ -811,7 +821,10 @@ static NSArray *PinInstalledCatalog(void) {
         self.iconView.contentMode = UIViewContentModeScaleAspectFill;
         [self.contentView addSubview:self.iconView];
         self.nameLabel = [[UILabel alloc] init];
-        self.nameLabel.font = [UIFont systemFontOfSize:11];
+        self.iconSize = 44;
+        UIFontDescriptor *fd = [[UIFontDescriptor preferredFontDescriptorWithTextStyle:UIFontTextStyleCaption2]
+            fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+        self.nameLabel.font = [UIFont fontWithDescriptor:fd size:11];
         self.nameLabel.textColor = CNCNText();
         self.nameLabel.textAlignment = NSTextAlignmentCenter;
         self.nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -829,9 +842,10 @@ static NSArray *PinInstalledCatalog(void) {
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w = self.contentView.bounds.size.width;
-    self.iconView.frame = CGRectMake((w-48)/2, 4, 48, 48);
-    self.nameLabel.frame = CGRectMake(0, 56, w, 16);
-    self.minusBtn.frame = CGRectMake((w-48)/2-8, -2, 22, 22);
+    CGFloat s = self.iconSize > 0 ? self.iconSize : 44;
+    self.iconView.frame = CGRectMake((w-s)/2, 0, s, s);
+    self.nameLabel.frame = CGRectMake(0, s+4, w, 16);
+    self.minusBtn.frame = CGRectMake((w-s)/2-8, -6, 22, 22);
 }
 @end
 
@@ -862,6 +876,8 @@ static NSArray *PinInstalledCatalog(void) {
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
     self.tableView.separatorInset = UIEdgeInsetsMake(0,72,0,0);
     self.tableView.contentInset = UIEdgeInsetsMake(0,0,24,0);
+    self.tableView.sectionHeaderHeight = 8;
+    self.tableView.sectionFooterHeight = 8;
     UINavigationBarAppearance *nav = [[UINavigationBarAppearance alloc] init];
     [nav configureWithDefaultBackground];
     nav.titleTextAttributes = @{NSFontAttributeName: CNFontCardTitle(), NSForegroundColorAttributeName: CNCNInk()};
@@ -890,21 +906,25 @@ static NSArray *PinInstalledCatalog(void) {
 - (void)buildHeader {
     CGFloat w = UIScreen.mainScreen.bounds.size.width;
     NSUInteger n = [self addedActions].count;
-    NSUInteger rows = n ? (n + 3) / 4 : 1;
-    CGFloat boxH = rows * 78 + 20;
+    NSInteger cols = PinClampColumns(gColumns);
+    CGFloat boxW = w - 32;
+    CGFloat itemW = (boxW - 12 - (cols - 1) * 12) / cols;
+    CGFloat iconS = MIN(44, itemW - 8);
+    CGFloat itemH = iconS + 22;
+    NSUInteger rows = n ? (n + cols - 1) / cols : 1;
+    CGFloat boxH = rows * itemH + (rows - 1) * 12 + 16;
     UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,w,boxH+24)];
     hdr.backgroundColor = CNCNCanvas();
-    self.gridBox = [[UIView alloc] initWithFrame:CGRectMake(16,12,w-32,boxH)];
+    self.gridBox = [[UIView alloc] initWithFrame:CGRectMake(16,12,boxW,boxH)];
     self.gridBox.backgroundColor = CNCNSurface();
     self.gridBox.layer.cornerRadius = 20;
     self.gridBox.layer.cornerCurve = @"continuous";
     [hdr addSubview:self.gridBox];
     UICollectionViewFlowLayout *fl = [[UICollectionViewFlowLayout alloc] init];
-    CGFloat itemW = (w-32-24-18) / 4;
-    fl.itemSize = CGSizeMake(itemW, 76);
-    fl.minimumInteritemSpacing = 6;
-    fl.minimumLineSpacing = 2;
-    fl.sectionInset = UIEdgeInsetsMake(10,12,10,12);
+    fl.itemSize = CGSizeMake(itemW, itemH);
+    fl.minimumInteritemSpacing = 12;
+    fl.minimumLineSpacing = 12;
+    fl.sectionInset = UIEdgeInsetsMake(8,6,8,6);
     self.grid = [[UICollectionView alloc] initWithFrame:self.gridBox.bounds collectionViewLayout:fl];
     self.grid.backgroundColor = [UIColor clearColor];
     self.grid.dataSource = self;
@@ -931,7 +951,11 @@ static NSArray *PinInstalledCatalog(void) {
 - (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
     PinGridCell *c = [cv dequeueReusableCellWithReuseIdentifier:@"g" forIndexPath:ip];
     NSDictionary *a = [self addedActions][ip.item];
-    c.iconView.image = PinIconImage(a, 48);
+    CGFloat bw = self.gridBox.bounds.size.width;
+    NSInteger cols = PinClampColumns(gColumns);
+    CGFloat itemW = (bw - 12 - (cols - 1) * 12) / cols;
+    c.iconSize = MIN(44, itemW - 8);
+    c.iconView.image = PinIconImage(a, c.iconSize);
     c.nameLabel.text = a[@"name"];
     c.minusBtn.hidden = !self.editing;
     c.minusBtn.tag = ip.item;
@@ -1005,25 +1029,36 @@ static NSArray *PinInstalledCatalog(void) {
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
-    return s == 0 ? (NSInteger)[self unaddedActions].count : 2;
+    return s == 0 ? (NSInteger)[self unaddedActions].count : 3;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
     return nil;
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"版本 3.22";
+    return @"版本 3.23";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
     c.textLabel.font = [UIFont systemFontOfSize:17]; c.textLabel.textColor = CNCNInk();
     c.detailTextLabel.font = [UIFont systemFontOfSize:12]; c.detailTextLabel.textColor = CNCNSecondary();
     c.indentationWidth = 12; c.indentationLevel = 1;
+    c.backgroundColor = CNCNSurface();
     if (ip.section == 1) {
-        c.textLabel.text = ip.row == 0 ? @"已安装" : @"添加动作";
+        c.textLabel.text = ip.row == 0 ? @"已安装" : (ip.row == 1 ? @"添加动作" : @"列数");
         c.detailTextLabel.text = nil;
-        c.imageView.image = [UIImage systemImageNamed:ip.row == 0 ? @"square.grid.2x2.fill" : @"plus.circle.fill"];
-        c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        c.imageView.image = [UIImage systemImageNamed:ip.row == 0 ? @"square.grid.2x2.fill" : (ip.row == 1 ? @"plus.circle.fill" : @"rectangle.grid.3x2.fill")];
+        if (ip.row == 2) {
+            UISegmentedControl *seg = [[UISegmentedControl alloc] initWithItems:@[@"3",@"4",@"5",@"6"]];
+            seg.selectedSegmentIndex = PinClampColumns(gColumns) - 3;
+            seg.frame = CGRectMake(0,0,150,32);
+            [seg addTarget:self action:@selector(columnsChanged:) forControlEvents:UIControlEventValueChanged];
+            c.accessoryView = seg; c.accessoryType = UITableViewCellAccessoryNone;
+            c.selectionStyle = UITableViewCellSelectionStyleNone;
+        } else {
+            c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            c.selectionStyle = UITableViewCellSelectionStyleDefault;
+        }
         return c;
     }
     NSDictionary *a = [self unaddedActions][ip.row];
@@ -1050,6 +1085,11 @@ static NSArray *PinInstalledCatalog(void) {
     c.accessoryType = UITableViewCellAccessoryNone;
     return c;
 }
+- (void)columnsChanged:(UISegmentedControl *)seg {
+    gColumns = PinClampColumns(seg.selectedSegmentIndex + 3);
+    SaveActionsForce(self.actions, YES); // 列数进信封并立刻 reload 小组件
+    [self buildHeader];
+}
 - (void)infoTap:(UIButton *)b { [self editIndex:b.tag]; }
 - (void)toggleTap:(UIButton *)b {
     NSMutableDictionary *a = self.actions[b.tag];
@@ -1061,6 +1101,7 @@ static NSArray *PinInstalledCatalog(void) {
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [t deselectRowAtIndexPath:ip animated:YES];
     if (ip.section == 1) {
+        if (ip.row == 2) return;
         if (ip.row == 0) {
             InstalledVC *vc = [[InstalledVC alloc] initWithStyle:UITableViewStylePlain];
             vc.actions = self.actions;
@@ -1158,7 +1199,7 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
     }
     if (!self.uiBuilt) {
         self.uiBuilt = YES;
-        ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStylePlain];
+        ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
         self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
     }
     [self hideCover];

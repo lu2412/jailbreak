@@ -40,6 +40,7 @@ static UIColor *PinHexColor(NSString *hex) {
 @property (nonatomic, strong) NSArray<NSDictionary *> *actions;
 @property (nonatomic, strong) NSMutableArray<UIButton *> *cells;
 @property (nonatomic, assign) BOOL expanded;
+@property (nonatomic, assign) NSInteger columns;
 @end
 
 @implementation PinTodayViewController
@@ -51,8 +52,12 @@ static UIColor *PinHexColor(NSString *hex) {
 - (NSDictionary *)parseEnvelope:(NSData *)d {
     if (!d) return nil;
     id o = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
-    if ([o isKindOfClass:[NSDictionary class]] && [o[@"actions"] isKindOfClass:[NSArray class]])
-        return @{@"ts": @([o[@"ts"] doubleValue]), @"actions": o[@"actions"]};
+    if ([o isKindOfClass:[NSDictionary class]] && [o[@"actions"] isKindOfClass:[NSArray class]]) {
+        NSInteger c = [o[@"columns"] integerValue]; if (!c) c = 5;
+        if (c < 3) c = 3; if (c > 6) c = 6;
+        return @{@"ts": @([o[@"ts"] doubleValue]), @"actions": o[@"actions"],
+                 @"columns": @(c)};
+    }
     if ([o isKindOfClass:[NSArray class]]) return @{@"ts": @0, @"actions": o};
     return nil;
 }
@@ -92,6 +97,7 @@ static UIColor *PinHexColor(NSString *hex) {
 - (NSArray<NSDictionary *> *)loadActions {
     NSDictionary *live = [self fetchLocal];
     if (live) {
+        self.columns = [live[@"columns"] integerValue]; if (!self.columns) self.columns = 5;
         NSMutableArray *out = [NSMutableArray array];
         for (id a in live[@"actions"]) {
             if (![a isKindOfClass:[NSDictionary class]]) continue;
@@ -119,6 +125,7 @@ static UIColor *PinHexColor(NSString *hex) {
         if (e && (!best || [e[@"ts"] doubleValue] > [best[@"ts"] doubleValue])) best = e;
     }
     if (!best) return @[];
+    self.columns = [best[@"columns"] integerValue]; if (!self.columns) self.columns = 5;
     NSMutableArray *out = [NSMutableArray array];
     for (id a in best[@"actions"]) {
         if (![a isKindOfClass:[NSDictionary class]]) continue;
@@ -157,7 +164,8 @@ static UIColor *PinHexColor(NSString *hex) {
 }
 
 - (NSInteger)visibleCount {
-    NSInteger limit = self.expanded ? 20 : 10; // 收起 2 行、展开 4 行，五列
+    NSInteger cols = MAX(3, MIN(6, self.columns ?: 5));
+    NSInteger limit = self.expanded ? cols * 4 : cols * 2; // 收起 2 行、展开 4 行
     return MIN((NSInteger)self.actions.count, limit);
 }
 
@@ -205,7 +213,7 @@ static UIColor *PinHexColor(NSString *hex) {
         UILabel *l = [[UILabel alloc] init];
         l.tag = 2;
         l.text = a[@"name"];
-        l.font = [UIFont systemFontOfSize:10 weight:UIFontWeightSemibold];
+        l.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
         l.textColor = UIColor.labelColor;
         l.textAlignment = NSTextAlignmentCenter;
         l.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -213,8 +221,12 @@ static UIColor *PinHexColor(NSString *hex) {
         [self.view addSubview:b];
         [self.cells addObject:b];
     }
-    NSInteger rows = MAX(1, (n + 4) / 5);
-    self.preferredContentSize = CGSizeMake(0, rows * 54 + 4);
+    NSInteger cols = MAX(3, MIN(6, self.columns ?: 5));
+    NSInteger rows = MAX(1, (n + cols - 1) / cols);
+    CGFloat w = self.view.bounds.size.width > 0 ? self.view.bounds.size.width : 350;
+    CGFloat itemW = (w - 12 - (cols - 1) * 12) / cols;
+    CGFloat icon = MIN(44, itemW - 8);
+    self.preferredContentSize = CGSizeMake(0, rows * (icon + 22) + (rows - 1) * 12 + 16);
     [self.view setNeedsLayout];
 }
 
@@ -222,15 +234,19 @@ static UIColor *PinHexColor(NSString *hex) {
     [super viewDidLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
     if (w <= 0) return;
-    CGFloat cellW = w / 5.0;
+    NSInteger cols = MAX(3, MIN(6, self.columns ?: 5));
+    CGFloat itemW = (w - 12 - (cols - 1) * 12) / cols;
+    CGFloat icon = MIN(44, itemW - 8);
+    CGFloat cellH = icon + 22;
     for (UIButton *b in self.cells) {
         if (b.tag == 999) { b.frame = self.view.bounds; continue; }
         NSInteger i = b.tag;
-        b.frame = CGRectMake((i % 5) * cellW, (i / 5) * 54 + 2, cellW, 52);
+        b.frame = CGRectMake(6 + (i % cols) * (itemW + 12), 8 + (i / cols) * (cellH + 12), itemW, cellH);
         UIImageView *iv = [b viewWithTag:1];
-        iv.frame = CGRectMake((cellW - 36) / 2, 0, 36, 36);
+        iv.frame = CGRectMake((itemW - icon) / 2, 0, icon, icon);
+        iv.layer.cornerRadius = 12;
         UILabel *l = [b viewWithTag:2];
-        l.frame = CGRectMake(2, 38, cellW - 4, 13);
+        l.frame = CGRectMake(0, icon + 4, itemW, 16);
     }
 }
 

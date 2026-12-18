@@ -48,18 +48,30 @@ extension Color {
 struct PinEntry: TimelineEntry {
     let date: Date
     let actions: [PinAction]
+    var columns: Int = 5
+}
+private func pinEntry(fetch: Bool = true) -> PinEntry {
+    let e = PinStore.loadEnvelope(fetch: fetch)
+    var seen = Set<String>()
+    let acts = (e?.actions ?? []).filter { $0.inWidget != false }.map { a -> PinAction in
+        var a = a
+        if seen.contains(a.id) { a.id = a.id + "-" + UUID().uuidString }
+        seen.insert(a.id)
+        return a
+    }
+    return PinEntry(date: Date(), actions: acts, columns: e?.cols ?? 5)
 }
 
 struct PinProvider: TimelineProvider {
     func placeholder(in context: Context) -> PinEntry {
-        PinEntry(date: Date(), actions: PinStore.load(fetch: false)) // v3.5 placeholder 不给默认，防旧快照冒默认 8 个
+        pinEntry(fetch: false) // v3.5 placeholder 不给默认，防旧快照冒默认 8 个
     }
     func getSnapshot(in context: Context, completion: @escaping (PinEntry) -> Void) {
-        completion(PinEntry(date: Date(), actions: PinStore.load())) // v3.14 snapshot 也直连取最新
+        completion(pinEntry()) // v3.14 snapshot 也直连取最新
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<PinEntry>) -> Void) {
         // 保存时主 App 定向 reload 实时刷新；10 分钟兜底重渲染（v3.14，旧 30 分钟太久）
-        let entry = PinEntry(date: Date(), actions: PinStore.load())
+        let entry = pinEntry()
         completion(Timeline(entries: [entry],
                             policy: .after(Date().addingTimeInterval(600))))
     }
@@ -67,28 +79,29 @@ struct PinProvider: TimelineProvider {
 
 struct PinCellView: View {
     let action: PinAction
+    var iconSize: CGFloat = 44
     var body: some View {
         VStack(spacing: 4) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
                     .fill(Color(hex: action.color))
-                    .frame(width: 44, height: 44)
+                    .frame(width: iconSize, height: iconSize)
                 if let b64 = action.icon, let d = Data(base64Encoded: b64),
                    let ui = UIImage(data: d) {
                     Image(uiImage: ui).resizable().scaledToFill()
-                        .frame(width: 44, height: 44).cornerRadius(12).clipped()
+                        .frame(width: iconSize, height: iconSize).cornerRadius(12).clipped()
                 } else {
                     Image(systemName: action.symbol)
                         .font(.system(size: 20, weight: .semibold))
                         .foregroundColor(Color.white)
                 }
             }
-            .frame(width: 44, height: 44)
+            .frame(width: iconSize, height: iconSize)
             Text(action.name)
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .foregroundColor(CN.ink).lineLimit(1)
         }
-        .frame(width: 56, height: 66)
+        .frame(height: iconSize + 22)
         .contentShape(Rectangle()) // 整格可点
     }
 }
@@ -97,8 +110,8 @@ struct PinWidgetView: View {
     @Environment(\.widgetFamily) var family: WidgetFamily
     let entry: PinEntry
 
-    private var cols: Int { family == .systemSmall ? 2 : 5 }
-    private var limit: Int { family == .systemSmall ? 4 : (family == .systemMedium ? 10 : 20) }
+    private var cols: Int { family == .systemSmall ? 2 : entry.columns }
+    private var limit: Int { family == .systemSmall ? 4 : (family == .systemMedium ? cols * 2 : cols * 4) }
     private var items: [PinAction] { Array(entry.actions.prefix(limit)) }
 
     private var rows: [[PinAction]] {
@@ -122,16 +135,16 @@ struct PinWidgetView: View {
     private func isWeb(_ a: PinAction) -> Bool {
         a.url.hasPrefix("https://") || a.url.hasPrefix("http://")
     }
-    @ViewBuilder private func cell(_ a: PinAction) -> some View {
+    @ViewBuilder private func cell(_ a: PinAction, icon: CGFloat) -> some View {
         #if canImport(AppIntents)
         if isWeb(a), #available(iOS 18.0, *), let u = URL(string: a.url) {
-            Button(intent: OpenURLIntent(u)) { PinCellView(action: a) }
+            Button(intent: OpenURLIntent(u)) { PinCellView(action: a, iconSize: icon) }
                 .buttonStyle(.plain)
         } else {
-            Link(destination: jumpURL(a)) { PinCellView(action: a) }
+            Link(destination: jumpURL(a)) { PinCellView(action: a, iconSize: icon) }
         }
         #else
-        Link(destination: jumpURL(a)) { PinCellView(action: a) }
+        Link(destination: jumpURL(a)) { PinCellView(action: a, iconSize: icon) }
         #endif
     }
     private func jumpURL(_ a: PinAction) -> URL {
@@ -146,7 +159,10 @@ struct PinWidgetView: View {
         let list = items
         let rowList = rows
         let colCount = cols
-        let content = Group {
+        let content = GeometryReader { geo in
+          let itemW = (geo.size.width - CGFloat(colCount - 1) * 12) / CGFloat(colCount)
+          let icon = min(44, itemW - 8)
+          Group {
             if list.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "bolt.fill").font(.system(size: 28)).foregroundColor(CN.accent)
@@ -160,17 +176,19 @@ struct PinWidgetView: View {
                             // v3.15：按动作 id 作 identity（load 已唯一化），
                             // 列表变化时不复用旧格子，图标不串位
                             ForEach(pair.element) { a in
-                                cell(a).id("\(a.id)-\(a.icon?.count ?? 0)-\(a.name)")
+                                cell(a, icon: icon).frame(width: itemW).id("\(a.id)-\(a.icon?.count ?? 0)-\(a.name)")
                             }
                             if pair.element.count < colCount {
                                 ForEach(0..<(colCount - pair.element.count), id: \.self) { _ in
-                                    Color.clear.frame(maxWidth: .infinity)
+                                    Color.clear.frame(width: itemW, height: icon + 22)
                                 }
                             }
                         }
                     }
                 }
             }
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 8)
@@ -189,7 +207,7 @@ struct PinWidget: Widget {
             PinWidgetView(entry: entry)
         }
         .configurationDisplayName("快捷跳转")
-        .description("五列图标")
+        .description("图标网格")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

@@ -59,14 +59,15 @@ enum PinStore {
     // 永不回默认（默认只由主 App 首开播种写入，删空后小组件就是空）。
     // App Group 被签名去掉时 group 通道读不到，改直连主 App 本机
     // 同步口 127.0.0.1:18923 取最新并缓存进小组件自己沙盒。
-    struct Envelope: Codable { var ts: Double; var actions: [PinAction] }
+    struct Envelope: Codable { var ts: Double; var actions: [PinAction]; var columns: Int? = nil
+        var cols: Int { min(6, max(3, columns ?? 5)) } }
     static let keyV2 = "pin_actions_v2"
 
     static func parse(_ d: Data?) -> Envelope? {
         guard let d = d else { return nil }
         if let e = try? JSONDecoder().decode(Envelope.self, from: d) { return e }
         if let list = try? JSONDecoder().decode([PinAction].self, from: d) {
-            return Envelope(ts: 0, actions: list) // v1 旧存档
+            return Envelope(ts: 0, actions: list, columns: nil) // v1 旧存档
         }
         return nil
     }
@@ -130,8 +131,8 @@ enum PinStore {
         UserDefaults.standard.synchronize()
         return e
     }
-    static func loadAll(fetch: Bool = true) -> [PinAction] {
-        if fetch, let live = fetchLocal() { return live.actions }
+    static func loadEnvelope(fetch: Bool = true) -> Envelope? {
+        if fetch, let live = fetchLocal() { return live }
         let cands: [Envelope?] = [
             parse(groupDefaults?.data(forKey: keyV2)),
             parse(groupFileData()),
@@ -141,7 +142,10 @@ enum PinStore {
         ]
         var best: Envelope? = nil
         for e in cands.compactMap({ $0 }) where best == nil || e.ts > best!.ts { best = e }
-        return best?.actions ?? []
+        return best
+    }
+    static func loadAll(fetch: Bool = true) -> [PinAction] {
+        return loadEnvelope(fetch: fetch)?.actions ?? []
     }
     static func load(fetch: Bool = true) -> [PinAction] {
         var seen = Set<String>()
