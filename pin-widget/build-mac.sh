@@ -77,6 +77,9 @@ if echo "$OUT" | grep -qE "error:|skipping writing output"; then
 fi
 test -f Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
 grep -a -q DirectWidgetConfigurationIntent Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
+# v2.9 固定槽位：验元数据里槽位参数齐全，缺了编辑页选了也传不进视图
+grep -a -q slot1 Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
+grep -a -q slot20 Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
 # v2.0：不再把 appex 元数据拷进主 App。WidgetConfigurationIntent 只定义在扩展里，
 # 主 App 有元数据无代码，系统长按编辑/预览去主 App 解析类型找不到——长按闪退头号嫌疑
 # （flowflow 双份元数据是给 Control Center 意图在主 App 执行的场景，不适用这里）。

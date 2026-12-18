@@ -47,8 +47,34 @@ struct DirectWidgetConfigurationIntent: WidgetConfigurationIntent {
     static var description: IntentDescription {
         IntentDescription("点图标直接打开 App，不闪主 App（iOS 27）")
     }
-    @Parameter(title: "应用和快捷指令", default: [])
-    var shortcuts: [SystemShortcut]
+    // v2.9 定责：v2.8 用 [SystemShortcut] 数组参数，编辑页能选（照片实证
+    // 新聊天/抖音已选），但小组件实际没内容——SystemShortcut 是不透明
+    // 系统值，官方示例只有单个参数，数组值传不进 timeline provider。
+    // 改固定槽位：每格一个可选单参数（同类启动器做法），逐格选应用，
+    // 未选的格子不显示。旧数组配置作废，升级后须重新逐格选。
+    @Parameter(title: "应用 1") var slot1: SystemShortcut?
+    @Parameter(title: "应用 2") var slot2: SystemShortcut?
+    @Parameter(title: "应用 3") var slot3: SystemShortcut?
+    @Parameter(title: "应用 4") var slot4: SystemShortcut?
+    @Parameter(title: "应用 5") var slot5: SystemShortcut?
+    @Parameter(title: "应用 6") var slot6: SystemShortcut?
+    @Parameter(title: "应用 7") var slot7: SystemShortcut?
+    @Parameter(title: "应用 8") var slot8: SystemShortcut?
+    @Parameter(title: "应用 9") var slot9: SystemShortcut?
+    @Parameter(title: "应用 10") var slot10: SystemShortcut?
+    @Parameter(title: "应用 11") var slot11: SystemShortcut?
+    @Parameter(title: "应用 12") var slot12: SystemShortcut?
+    @Parameter(title: "应用 13") var slot13: SystemShortcut?
+    @Parameter(title: "应用 14") var slot14: SystemShortcut?
+    @Parameter(title: "应用 15") var slot15: SystemShortcut?
+    @Parameter(title: "应用 16") var slot16: SystemShortcut?
+    @Parameter(title: "应用 17") var slot17: SystemShortcut?
+    @Parameter(title: "应用 18") var slot18: SystemShortcut?
+    @Parameter(title: "应用 19") var slot19: SystemShortcut?
+    @Parameter(title: "应用 20") var slot20: SystemShortcut?
+    var selected: [SystemShortcut] {
+        [slot1, slot2, slot3, slot4, slot5, slot6, slot7, slot8, slot9, slot10, slot11, slot12, slot13, slot14, slot15, slot16, slot17, slot18, slot19, slot20].compactMap { $0 }
+    }
     init() {}
 }
 
@@ -141,7 +167,7 @@ struct DirectWidgetView: View {
     private var items: [SystemShortcut] {
         // 无 App Group 时不按 App 内序重排，保用户在小组件编辑里的顺序
         guard PinStore.groupAvailable else {
-            return Array(entry.configuration.shortcuts.prefix(limit))
+            return Array(entry.configuration.selected.prefix(limit))
         }
         let actions: [PinAction] = appActions
         func appIndex(_ sc: SystemShortcut) -> Int {
@@ -152,7 +178,7 @@ struct DirectWidgetView: View {
             return idx ?? Int.max
         }
         let enumerated: [(offset: Int, element: SystemShortcut)] =
-            Array(entry.configuration.shortcuts.enumerated())
+            Array(entry.configuration.selected.enumerated())
         let sorted: [(offset: Int, element: SystemShortcut)] = enumerated.sorted {
             (x: (offset: Int, element: SystemShortcut),
              y: (offset: Int, element: SystemShortcut)) -> Bool in
@@ -191,7 +217,7 @@ struct DirectWidgetView: View {
             if list.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "bolt.fill").font(.system(size: 20)).foregroundColor(CN.accent)
-                    Text("长按编辑小组件，添加应用").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
+                    Text("长按编辑小组件，逐格添加应用").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

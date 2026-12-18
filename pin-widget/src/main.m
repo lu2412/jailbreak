@@ -247,9 +247,9 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         BOOL direct = [kinds containsObject:@"PinWidgetDirect"];
         BOOL old = [kinds containsObject:@"PinWidget"];
         NSString *t;
-        if (direct && old) t = @"✓ 直跳已添加；旧位小组件 v2.8 也已改直跳，长按它编辑选应用即可";
+        if (direct && old) t = @"✓ 直跳已添加；旧位小组件也已改直跳，长按它编辑选应用即可";
         else if (direct) t = @"✓ 桌面是「快捷直跳」，点按直接打开不回本 App";
-        else if (old) t = @"旧位小组件 v2.8 已改直跳（负一屏点不动就是它 v2.7 被删 kind 变死位）：长按它→编辑小组件→选应用";
+        else if (old) t = @"旧位小组件已改直跳：长按它→编辑小组件→选应用";
         else t = @"还没添加小组件：长按桌面或负一屏 → 添加「快捷直跳」（不闪）";
         ws.statusLabel.text = t;
         ws.statusLabel.textColor = CNCNSecondary();
@@ -278,7 +278,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v2.8 删小组件预览区；负一屏点不动修复：v2.7 删了旧小组件 kind，负一屏旧位变死位点按无反应，v2.8 把旧 kind 也注册成直跳，旧位长按编辑选应用即可（或删掉重新添加「快捷直跳」）。选择和顺序由系统保存、图标认内置目录，不靠 App Group 同步；下方列表只作名称/图标参考。点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.8";
+    return @"v2.9 修选了应用小组件没内容：v2.8 用数组参数，编辑页能选但值传不进小组件；改固定槽位逐格选（应用 1、应用 2…），旧选择作废须重新选。选择和顺序由系统保存、图标认内置目录，不靠 App Group 同步；下方列表只作名称/图标参考。点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.9";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
