@@ -13,25 +13,48 @@ mkdir -p Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex
 xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc -O2 \
   src/main.m -o Payload/PinWidget.app/PinWidget \
   -framework UIKit -framework Foundation -framework WidgetKit -framework QuartzCore
-# const values 必须整模块编译才落到单个文件：非 WMO 多文件时 swiftc 按源文件
-# 分别命名（Shared/Widget.swiftconstvalues），写死模块名路径 processor 就找不到。
 CONST_DIR=$(mktemp -d /tmp/pinwidget-const.XXXXXX)
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
-  -emit-const-values -emit-const-values-path "$CONST_DIR/PinWidgetExtension.swiftconstvalues" \
-  -Xfrontend -const-gather-protocols-file -Xfrontend "$PWD/tools/const-protocols.json" \
   -Xlinker -e -Xlinker _NSExtensionMain \
   src/Shared.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension
-# 不写死文件名：以实际生成的文件为准，找不到就把目录清单打出来定责。
-find "$CONST_DIR" -name '*.swiftconstvalues' > "$CONST_DIR/constvals.txt"
-echo "swiftconstvalues:"; cat "$CONST_DIR/constvals.txt"; ls -la "$CONST_DIR"
+# const values 收割照 flowflow 配方（scripts/gen-appintents-metadata.sh，源
+# CodexBar PR #783 / Bazel rules_apple）：手写 swiftc -emit-const-values
+# -const-gather-protocols-file 出来只有 2 字节空数组（v1.6 实证，processor
+# 提取不到符号）；必须把同模块源码装进 SPM 包用 xcodebuild 编一遍，从
+# DerivedData 收割 Xcode 自己生成的 .swiftconstvalues。
+mkdir -p "$CONST_DIR/pkg/Sources/PinWidgetExtension"
+cp src/Shared.swift widget/Widget.swift "$CONST_DIR/pkg/Sources/PinWidgetExtension/"
+cat > "$CONST_DIR/pkg/Package.swift" <<'EOF'
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(
+    name: "PinWidgetExtension",
+    platforms: [.iOS("14.0")],
+    products: [.library(name: "PinWidgetExtension", targets: ["PinWidgetExtension"])],
+    targets: [.target(name: "PinWidgetExtension", path: "Sources/PinWidgetExtension")]
+)
+EOF
+(cd "$CONST_DIR/pkg" && xcodebuild -quiet \
+  -scheme PinWidgetExtension \
+  -configuration Release \
+  -destination generic/platform=iOS \
+  -derivedDataPath "$CONST_DIR/derived" \
+  CODE_SIGNING_ALLOWED=NO \
+  build)
+find "$CONST_DIR/derived/Build/Intermediates.noindex" -name '*.swiftconstvalues' \
+  -path '*PinWidgetExtension*' > "$CONST_DIR/constvals.txt"
+echo "swiftconstvalues:"; cat "$CONST_DIR/constvals.txt"
 test -s "$CONST_DIR/constvals.txt"
+# 空数组只有 2 字节：逐个验大小并确认配置意图在里面，空了当场定责不往下走。
+while IFS= read -r f; do ls -la "$f"; test "$(wc -c < "$f")" -gt 2; done < "$CONST_DIR/constvals.txt"
+grep -a -q DirectWidgetConfigurationIntent $(cat "$CONST_DIR/constvals.txt")
 
 # App Intents 元数据：系统从 Metadata.appintents 解析配置意图，不看二进制；
 # 缺了它编辑小组件选不了、点按静默没反应。appex 与主 App 各一份。
 TOOLCHAIN="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"
 XCODE_BUILD=$(xcodebuild -version | awk '/Build version/ {print $3}')
 printf '%s\n' "$PWD/src/Shared.swift" "$PWD/widget/Widget.swift" > "$CONST_DIR/sources.txt"
-xcrun appintentsmetadataprocessor \
+OUT=$(xcrun appintentsmetadataprocessor \
   --output Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex \
   --toolchain-dir "$TOOLCHAIN" \
   --module-name PinWidgetExtension \
@@ -42,7 +65,11 @@ xcrun appintentsmetadataprocessor \
   --target-triple arm64-apple-ios14.0 \
   --source-file-list "$CONST_DIR/sources.txt" \
   --swift-const-vals-list "$CONST_DIR/constvals.txt" \
-  --compile-time-extraction
+  --compile-time-extraction 2>&1) || { echo "$OUT"; exit 1; }
+echo "$OUT"
+if echo "$OUT" | grep -qE "error:|skipping writing output"; then
+  echo "processor 未提取到意图"; exit 1
+fi
 test -f Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
 grep -a -q DirectWidgetConfigurationIntent Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
 cp -R Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents Payload/PinWidget.app/Metadata.appintents
