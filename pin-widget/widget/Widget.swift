@@ -1,5 +1,6 @@
 import WidgetKit
 import SwiftUI
+import AppIntents
 
 struct Entry: TimelineEntry {
     let date: Date
@@ -14,6 +15,44 @@ struct Provider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
         let entry = Entry(date: Date(), actions: PinStore.load())
         completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(900))))
+    }
+}
+
+// v1.2：点按改 AppIntent 后台执行，不再经主 App 转跳（不闪主 App）。
+// https 走系统 OpenURLIntent（iOS 18+）；自定义 scheme 系统文档只认 universal link，
+// perform 里动态调 LSApplicationWorkspace 直接开目标 App（自签自用，非上架包）。
+@available(iOS 17.0, *)
+struct OpenTargetIntent: AppIntent {
+    static var title: LocalizedStringResource = "打开目标"
+    static var isDiscoverable: Bool = false
+    static var openAppWhenRun: Bool = false
+    @Parameter(title: "URL") var target: String
+    init() { target = "" }
+    init(target: String) { self.target = target }
+    func perform() async throws -> some IntentResult {
+        if let u = URL(string: target) { _ = Self.openViaWorkspace(u) }
+        return .result()
+    }
+    static func openViaWorkspace(_ u: URL) -> Bool {
+        guard let cls = NSClassFromString("LSApplicationWorkspace") as? NSObject.Type else { return false }
+        let wsSel = NSSelectorFromString("defaultWorkspace")
+        guard cls.responds(to: wsSel),
+              let ws = cls.perform(wsSel)?.takeUnretainedValue() as? NSObject else { return false }
+        typealias OpenFn = @convention(c) (AnyObject, Selector, NSURL) -> Bool
+        let sel = NSSelectorFromString("openURL:")
+        if ws.responds(to: sel) {
+            let fn = unsafeBitCast(ws.method(for: sel), to: OpenFn.self)
+            if fn(ws, sel, u as NSURL) { return true }
+        }
+        typealias OpenOptFn = @convention(c) (AnyObject, Selector, NSURL, NSDictionary?) -> Bool
+        for name in ["openSensitiveURL:withOptions:", "openURL:withOptions:"] {
+            let s2 = NSSelectorFromString(name)
+            if ws.responds(to: s2) {
+                let fn = unsafeBitCast(ws.method(for: s2), to: OpenOptFn.self)
+                if fn(ws, s2, u as NSURL, nil) { return true }
+            }
+        }
+        return false
     }
 }
 
@@ -48,7 +87,15 @@ struct RowView: View {
     var body: some View {
         HStack(spacing: 6) {
             ForEach(items) { (a: PinAction) in
-                if let u = jumpURL(a) {
+                if #available(iOS 18.0, *), let u = URL(string: a.url),
+                   u.scheme == "https" || u.scheme == "http" {
+                    Button(intent: OpenURLIntent(u)) { CellView(a: a) }
+                        .buttonStyle(.plain)
+                } else if #available(iOS 17.0, *) {
+                    Button(intent: OpenTargetIntent(target: a.url)) { CellView(a: a) }
+                        .buttonStyle(.plain)
+                } else if let u = jumpURL(a) {
+                    // iOS 17 以下没有交互式小组件，退回旧 Link 转跳（会闪主 App）
                     Link(destination: u) { CellView(a: a) }
                 } else {
                     CellView(a: a)
