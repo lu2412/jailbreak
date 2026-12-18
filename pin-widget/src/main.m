@@ -278,7 +278,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.0 修小组件不显示图标：v2.8 数组、v2.9 槽位编辑页都能选却一直空，根源是配置意图只编进扩展、元数据只放扩展一份，系统解析不到选择；这版意图双编进主 App+扩展、元数据两边各一份，参数回可编辑列表（长按编辑加/删/排序）。选择和顺序由系统保存、图标认内置目录，不靠 App Group 同步；下方列表只作名称/图标参考。点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 3.0";
+    return @"v3.1 修小组件无内容：深学官方示例与 GitHub 实证，数组参数无实证改逐格单选槽位，扩展部署升 iOS 27，意图只放扩展。装后删旧小组件，重新添加「快捷直跳」再长按编辑逐格选。版本 3.1";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];

@@ -15,11 +15,11 @@ mkdir -p Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex
 xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc -O2 \
   -c src/main.m -o /tmp/pinwidget-main.o
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -parse-as-library \
-  src/WidgetReloader.swift src/DirectIntent.swift /tmp/pinwidget-main.o -o Payload/PinWidget.app/PinWidget \
-  -framework UIKit -framework Foundation -framework WidgetKit -framework QuartzCore -Xlinker -weak_framework -Xlinker AppIntents \
+  src/WidgetReloader.swift /tmp/pinwidget-main.o -o Payload/PinWidget.app/PinWidget \
+  -framework UIKit -framework Foundation -framework WidgetKit -framework QuartzCore \
   -Xlinker -rpath -Xlinker /usr/lib/swift
 CONST_DIR=$(mktemp -d /tmp/pinwidget-const.XXXXXX)
-xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
+xcrun -sdk iphoneos swiftc -target arm64-apple-ios27.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
   src/Shared.swift src/DirectIntent.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension
 # const values 收割照 flowflow 配方（scripts/gen-appintents-metadata.sh，源
@@ -66,8 +66,8 @@ OUT=$(xcrun appintentsmetadataprocessor \
   --sdk-root "$SDK" \
   --xcode-version "$XCODE_BUILD" \
   --platform-family iOS \
-  --deployment-target 14.0 \
-  --target-triple arm64-apple-ios14.0 \
+  --deployment-target 27.0 \
+  --target-triple arm64-apple-ios27.0 \
   --source-file-list "$CONST_DIR/sources.txt" \
   --swift-const-vals-list "$CONST_DIR/constvals.txt" \
   --compile-time-extraction 2>&1) || { echo "$OUT"; exit 1; }
@@ -77,14 +77,12 @@ if echo "$OUT" | grep -qE "error:|skipping writing output"; then
 fi
 test -f Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
 grep -a -q DirectWidgetConfigurationIntent Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
-# v3.0 数组列表参数：验元数据里 shortcuts 参数在，缺了编辑页选了也传不进视图
-grep -a -q shortcuts Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
-# v3.0 定责修复：配置意图已双编进主 App+扩展（src/DirectIntent.swift），
-# 元数据两边各一份（Xcode 双 target 成员的等价物；flowflow 实证缺主 App
-# 那份系统静默拒绝解析）。v2.0 删主 App 份的前提是意图只在扩展，现已不成立。
-cp -R Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents Payload/PinWidget.app/
-test -f Payload/PinWidget.app/Metadata.appintents/extract.actionsdata
-echo "Metadata.appintents OK (app + appex)"
+# v3.1 逐格槽位：验 slot1/slot20 与旧位意图都在元数据里
+grep -a -q slot1 Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
+grep -a -q slot20 Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
+grep -a -q LegacyWidgetConfigurationIntent Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
+# v3.1：元数据只放扩展（实证项目做法）；主 App 不编意图、不放元数据。
+echo "Metadata.appintents OK (appex only)"
 
 cp src/Info.plist Payload/PinWidget.app/Info.plist
 xcrun actool src/Assets.xcassets --compile Payload/PinWidget.app --platform iphoneos --minimum-deployment-target 14.0 --output-partial-info-plist /tmp/pinwidget-asset-info.plist

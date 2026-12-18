@@ -45,22 +45,33 @@ extension Color {
 @available(iOS 27.0, *)
 struct DirectEntry: TimelineEntry {
     let date: Date
-    let configuration: DirectWidgetConfigurationIntent
+    let shortcuts: [SystemShortcut]
 }
 
 @available(iOS 27.0, *)
 struct DirectProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> DirectEntry {
-        DirectEntry(date: Date(), configuration: DirectWidgetConfigurationIntent())
+        DirectEntry(date: Date(), shortcuts: [])
     }
     func snapshot(for configuration: DirectWidgetConfigurationIntent, in context: Context) async -> DirectEntry {
-        DirectEntry(date: Date(), configuration: configuration)
+        DirectEntry(date: Date(), shortcuts: configuration.selected)
     }
     func timeline(for configuration: DirectWidgetConfigurationIntent, in context: Context) async -> Timeline<DirectEntry> {
-        // v2.8 不再 .never：负一屏旧快照会一直挂着点不动，且 iOS 27 有
-        // RunSystemShortcutIntent 触发后整块按钮卡死的已知问题（论坛实证，
-        // 划走再回来才恢复）。定期重渲染让系统重建按钮；30 分钟一刷在预算内。
-        Timeline(entries: [DirectEntry(date: Date(), configuration: configuration)],
+        Timeline(entries: [DirectEntry(date: Date(), shortcuts: configuration.selected)],
+                 policy: .after(Date().addingTimeInterval(1800)))
+    }
+}
+
+@available(iOS 27.0, *)
+struct LegacyProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> DirectEntry {
+        DirectEntry(date: Date(), shortcuts: [])
+    }
+    func snapshot(for configuration: LegacyWidgetConfigurationIntent, in context: Context) async -> DirectEntry {
+        DirectEntry(date: Date(), shortcuts: configuration.selected)
+    }
+    func timeline(for configuration: LegacyWidgetConfigurationIntent, in context: Context) async -> Timeline<DirectEntry> {
+        Timeline(entries: [DirectEntry(date: Date(), shortcuts: configuration.selected)],
                  policy: .after(Date().addingTimeInterval(1800)))
     }
 }
@@ -137,7 +148,7 @@ struct DirectWidgetView: View {
     private var items: [SystemShortcut] {
         // 无 App Group 时不按 App 内序重排，保用户在小组件编辑里的顺序
         guard PinStore.groupAvailable else {
-            return Array(entry.configuration.selected.prefix(limit))
+            return Array(entry.shortcuts.prefix(limit))
         }
         let actions: [PinAction] = appActions
         func appIndex(_ sc: SystemShortcut) -> Int {
@@ -148,7 +159,7 @@ struct DirectWidgetView: View {
             return idx ?? Int.max
         }
         let enumerated: [(offset: Int, element: SystemShortcut)] =
-            Array(entry.configuration.selected.enumerated())
+            Array(entry.shortcuts.enumerated())
         let sorted: [(offset: Int, element: SystemShortcut)] = enumerated.sorted {
             (x: (offset: Int, element: SystemShortcut),
              y: (offset: Int, element: SystemShortcut)) -> Bool in
@@ -187,7 +198,7 @@ struct DirectWidgetView: View {
             if list.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "bolt.fill").font(.system(size: 28)).foregroundColor(CN.accent)
-                    Text("长按编辑小组件，添加应用").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
+                    Text("长按编辑小组件，逐格添加应用（v3.1）").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -222,7 +233,7 @@ struct DirectWidgetView: View {
 @available(iOS 27.0, *)
 struct DirectWidget: Widget {
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: "PinWidgetDirect",
+        AppIntentConfiguration(kind: "PinWidgetDirectV31",
                                intent: DirectWidgetConfigurationIntent.self,
                                provider: DirectProvider()) { entry in
             DirectWidgetView(entry: entry)
@@ -230,6 +241,7 @@ struct DirectWidget: Widget {
         .configurationDisplayName("快捷直跳（推荐·不闪）")
         .description("iOS 27 直跳不闪：长按编辑小组件选 App/快捷指令")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .promptsForUserConfiguration()
     }
 }
 
@@ -242,8 +254,8 @@ struct DirectWidget: Widget {
 struct LegacyDirectWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "PinWidget",
-                               intent: DirectWidgetConfigurationIntent.self,
-                               provider: DirectProvider()) { entry in
+                               intent: LegacyWidgetConfigurationIntent.self,
+                               provider: LegacyProvider()) { entry in
             DirectWidgetView(entry: entry)
         }
         .configurationDisplayName("快捷直跳（旧位兼容）")
