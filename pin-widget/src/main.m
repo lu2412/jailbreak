@@ -436,7 +436,8 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     NSInteger idx = b.tag;
     if (idx < 0 || idx >= (NSInteger)self.actions.count) return;
     NSMutableDictionary *a = self.actions[idx];
-    if ([a[@"inWidget"] boolValue]) return;
+    // v2.6：已添加点绿色 ✓ 直接移除（全是 ✓ 时也有路可走），未添加点绿色 + 添加
+    if ([a[@"inWidget"] boolValue]) { [self removeFromWidgetAtIndex:idx]; return; }
     NSInteger sel = SelectedCount(self.actions);
     a[@"inWidget"] = @YES;
     [self.actions removeObjectAtIndex:idx];
@@ -451,11 +452,11 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     return s == 0 ? (NSInteger)self.actions.count : 1;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
-    return s == 0 ? @"全部动作" : nil;
+    return s == 0 ? @"全部动作（绿色 + 添加到上方，绿色 ✓ 点按移除）" : nil;
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"直接跳转为主（iOS 27）：桌面添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。下方列表是 URL 动作（自定义深链/图标），点 + 添加到上方预览；旧「快捷跳转」小组件走 URL 转跳会闪一下。点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.5";
+    return @"直接跳转为主（iOS 27）：桌面添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。下方列表是 URL 动作（自定义深链/图标），点绿色 + 添加到上方预览、点绿色 ✓ 移除；旧「快捷跳转」小组件走 URL 转跳会闪一下。点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.6";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -471,13 +472,14 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     c.textLabel.text = a[@"name"];
     c.detailTextLabel.text = a[@"url"];
     c.imageView.image = PinIconImage(a, 40);
-    // 右侧：+ 添加到小组件（已添加显示 ✓）+ ⓘ 编辑
+    // 右侧：绿色 + 添加到小组件（已添加绿色 ✓，点按移除）+ ⓘ 编辑
     UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0,0,76,36)];
     UIButton *addB = [UIButton buttonWithType:UIButtonTypeSystem];
     addB.frame = CGRectMake(0,3,36,30);
     BOOL inW = [a[@"inWidget"] boolValue];
     [addB setImage:[UIImage systemImageNamed:inW ? @"checkmark.circle.fill" : @"plus.circle.fill"] forState:UIControlStateNormal];
-    addB.tintColor = inW ? CNCNTertiary() : UIColor.systemGreenColor; // 照启动器：绿色 + 添加
+    addB.tintColor = UIColor.systemGreenColor; // v2.6：绿色 + 添加 / 绿色 ✓ 已添加（点按移除），不再灰 ✓ 无反应
+    addB.accessibilityLabel = inW ? @"已添加到小组件，点按移除" : @"添加到小组件";
     addB.tag = ip.row;
     [addB addTarget:self action:@selector(addToWidget:) forControlEvents:UIControlEventTouchUpInside];
     [acc addSubview:addB];
