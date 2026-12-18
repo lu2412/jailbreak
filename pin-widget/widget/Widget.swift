@@ -18,7 +18,7 @@ struct Provider: TimelineProvider {
     }
 }
 
-// v1.2：点按改 AppIntent 后台执行，不再经主 App 转跳（不闪主 App）。
+// v1.3：点按 AppIntent 交系统 OpenURLIntent 执行，不再经主 App 转跳（不闪主 App）。
 // https 走系统 OpenURLIntent（iOS 18+）；自定义 scheme 系统文档只认 universal link，
 // perform 里动态调 LSApplicationWorkspace 直接开目标 App（自签自用，非上架包）。
 @available(iOS 17.0, *)
@@ -29,30 +29,11 @@ struct OpenTargetIntent: AppIntent {
     @Parameter(title: "URL") var target: String
     init() { target = "" }
     init(target: String) { self.target = target }
-    func perform() async throws -> some IntentResult {
-        if let u = URL(string: target) { _ = Self.openViaWorkspace(u) }
-        return .result()
-    }
-    static func openViaWorkspace(_ u: URL) -> Bool {
-        guard let cls = NSClassFromString("LSApplicationWorkspace") as? NSObject.Type else { return false }
-        let wsSel = NSSelectorFromString("defaultWorkspace")
-        guard cls.responds(to: wsSel),
-              let ws = cls.perform(wsSel)?.takeUnretainedValue() as? NSObject else { return false }
-        typealias OpenFn = @convention(c) (AnyObject, Selector, NSURL) -> Bool
-        let sel = NSSelectorFromString("openURL:")
-        if ws.responds(to: sel) {
-            let fn = unsafeBitCast(ws.method(for: sel), to: OpenFn.self)
-            if fn(ws, sel, u as NSURL) { return true }
-        }
-        typealias OpenOptFn = @convention(c) (AnyObject, Selector, NSURL, NSDictionary?) -> Bool
-        for name in ["openSensitiveURL:withOptions:", "openURL:withOptions:"] {
-            let s2 = NSSelectorFromString(name)
-            if ws.responds(to: s2) {
-                let fn = unsafeBitCast(ws.method(for: s2), to: OpenOptFn.self)
-                if fn(ws, s2, u as NSURL, nil) { return true }
-            }
-        }
-        return false
+    @available(iOS 18.0, *)
+    func perform() async throws -> some IntentResult & OpensIntent {
+        // v1.3: LSApplicationWorkspace 在扩展沙盒被拦（真机实证没反应）。
+        // 改把 OpenURLIntent 交回系统执行，自定义 scheme 也走这条。
+        return .result(opensIntent: OpenURLIntent(URL(string: target) ?? URL(string: "pinwidget://")!))
     }
 }
 
@@ -63,9 +44,9 @@ struct CellView: View {
             Image(systemName: a.symbol)
                 .font(.system(size: 16))
                 .foregroundColor(Color.white)
-                .frame(width: 34, height: 34)
+                .frame(width: 38, height: 38)
                 .background(Color(hex: a.color))
-                .cornerRadius(9)
+                .cornerRadius(11)
             Text(a.name).font(.system(size: 10)).lineLimit(1)
         }
         .frame(maxWidth: .infinity)
@@ -85,13 +66,9 @@ struct RowView: View {
         return c.url
     }
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 12) {
             ForEach(items) { (a: PinAction) in
-                if #available(iOS 18.0, *), let u = URL(string: a.url),
-                   u.scheme == "https" || u.scheme == "http" {
-                    Button(intent: OpenURLIntent(u)) { CellView(a: a) }
-                        .buttonStyle(.plain)
-                } else if #available(iOS 17.0, *) {
+                if #available(iOS 18.0, *) {
                     Button(intent: OpenTargetIntent(target: a.url)) { CellView(a: a) }
                         .buttonStyle(.plain)
                 } else if let u = jumpURL(a) {
@@ -120,12 +97,13 @@ struct PinWidgetView: View {
         let rows: [[PinAction]] = stride(from: 0, to: items.count, by: cols).map {
             Array(items[$0..<min($0 + cols, items.count)])
         }
-        let content = VStack(spacing: 8) {
+        let content = VStack(spacing: 12) {
             ForEach(Array(rows.enumerated()), id: \.offset) { pair in
                 RowView(items: pair.element, cols: cols)
             }
         }
-        .padding(10)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 8)
         if #available(iOS 17.0, *) {
             content.containerBackground(.fill.tertiary, for: .widget)
         } else {

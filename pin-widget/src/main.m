@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 static NSString *const kGroup = @"group.com.donk.pinwidget";
 static NSString *const kKey = @"pin_actions_v1";
@@ -51,6 +52,21 @@ static UIColor *HexColor(NSString *hex) {
     [super viewDidLoad];
     self.title = @"快捷跳转";
     self.actions = LoadActions();
+    self.tableView.rowHeight = 60;
+    self.tableView.backgroundColor = [UIColor colorWithRed:0.96 green:0.97 blue:0.99 alpha:1];
+    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,96)];
+    CAGradientLayer *g = [CAGradientLayer layer];
+    g.frame = CGRectMake(16,8,UIScreen.mainScreen.bounds.size.width-32,80);
+    g.colors = @[(id)[UIColor colorWithRed:0.35 green:0.35 blue:0.95 alpha:1].CGColor,(id)[UIColor colorWithRed:0.65 green:0.30 blue:0.95 alpha:1].CGColor];
+    g.startPoint = CGPointMake(0,0); g.endPoint = CGPointMake(1,1); g.cornerRadius = 20;
+    [hdr.layer addSublayer:g];
+    UILabel *hl = [[UILabel alloc] initWithFrame:CGRectMake(36,24,300,28)];
+    hl.text = @"快捷跳转"; hl.font = [UIFont boldSystemFontOfSize:22]; hl.textColor = UIColor.whiteColor;
+    [hdr addSubview:hl];
+    UILabel *hs = [[UILabel alloc] initWithFrame:CGRectMake(36,54,300,20)];
+    hs.text = @"桌面小组件 · 点图标直达"; hs.font = [UIFont systemFontOfSize:13]; hs.textColor = [UIColor colorWithWhite:1 alpha:0.85];
+    [hdr addSubview:hs];
+    self.tableView.tableHeaderView = hdr;
     self.navigationItem.rightBarButtonItems = @[
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)],
         self.editButtonItem];
@@ -65,7 +81,7 @@ static UIColor *HexColor(NSString *hex) {
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
     NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效（签名工具去掉了），小组件只能显示默认动作，编辑不会同步。换带 App Group 的证书签可解决。\n";
-    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。版本 1.2"];
+    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。版本 1.3"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
