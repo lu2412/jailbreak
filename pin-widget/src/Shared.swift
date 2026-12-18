@@ -113,11 +113,7 @@ enum PinStore {
             if err != 0 { return nil }
         }
         _ = fcntl(fd, F_SETFL, flags)
-        let req = "GET /actions HTTP/1.1
-Host: 127.0.0.1
-Connection: close
-
-"
+        let req = "GET /actions HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
         _ = req.withCString { send(fd, $0, strlen($0), 0) }
         var data = Data()
         var buf = [UInt8](repeating: 0, count: 16384)
@@ -127,9 +123,7 @@ Connection: close
             data.append(buf, count: n)
             if data.count > 4_000_000 { break }
         }
-        guard let sep = data.range(of: Data("
-
-".utf8)) else { return nil }
+        guard let sep = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
         let body = data.subdata(in: sep.upperBound..<data.count)
         guard let e = parse(body) else { return nil }
         UserDefaults.standard.set(body, forKey: keyV2)
