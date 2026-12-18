@@ -1,0 +1,12 @@
+name: build-pinwidget
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash pin-widget/build-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PinWidget
+          path: pin-widget/PinWidget.ipa

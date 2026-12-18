@@ -1,0 +1,50 @@
+import Foundation
+
+struct PinAction: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var name: String
+    var url: String
+    var symbol: String
+    var color: String
+}
+
+enum PinStore {
+    static let groupID = "group.com.donk.pinwidget"
+    static let key = "pin_actions_v1"
+
+    static var groupDefaults: UserDefaults? {
+        // App Group 可能被签名工具去掉：容器拿不到就返回 nil，走兜底
+        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) != nil else { return nil }
+        return UserDefaults(suiteName: groupID)
+    }
+    static var groupAvailable: Bool { groupDefaults != nil }
+
+    static let defaults: [PinAction] = [
+        PinAction(name: "微信", url: "weixin://", symbol: "message.fill", color: "07C160"),
+        PinAction(name: "支付宝", url: "alipays://", symbol: "yensign.circle.fill", color: "1677FF"),
+        PinAction(name: "扫一扫", url: "alipays://platformapi/startapp?saId=10000007", symbol: "qrcode.viewfinder", color: "FF9500"),
+        PinAction(name: "淘宝", url: "taobao://", symbol: "bag.fill", color: "FF5000"),
+        PinAction(name: "抖音", url: "snssdk1128://", symbol: "music.note", color: "161823"),
+        PinAction(name: "小红书", url: "xhsdiscover://", symbol: "book.fill", color: "FF2D55"),
+        PinAction(name: "设置", url: "App-Prefs://", symbol: "gearshape.fill", color: "8E8E93"),
+        PinAction(name: "相机", url: "camera://", symbol: "camera.fill", color: "007AFF"),
+    ]
+
+    static func load() -> [PinAction] {
+        if let d = groupDefaults?.data(forKey: key),
+           let list = try? JSONDecoder().decode([PinAction].self, from: d), !list.isEmpty {
+            return list
+        }
+        if let d = UserDefaults.standard.data(forKey: key),
+           let list = try? JSONDecoder().decode([PinAction].self, from: d), !list.isEmpty {
+            return list
+        }
+        return defaults
+    }
+
+    static func save(_ list: [PinAction]) {
+        guard let d = try? JSONEncoder().encode(list) else { return }
+        groupDefaults?.set(d, forKey: key)
+        UserDefaults.standard.set(d, forKey: key)
+    }
+}
