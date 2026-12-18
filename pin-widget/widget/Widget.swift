@@ -2,6 +2,15 @@ import WidgetKit
 import SwiftUI
 import AppIntents
 
+// Corner Nook Token 镜像（真源 src/DesignTokens.h + 根 DESIGN.md，改值两边同步）
+enum CN {
+    static let canvas = Color(light: 0xECEEF2, dark: 0x0F1114)
+    static let surface = Color(light: 0xFFFFFF, dark: 0x1B1E23)
+    static let ink = Color(light: 0x15171C, dark: 0xF3F4F6)
+    static let secondary = Color(light: 0x6A6F7A, dark: 0x9499A3)
+    static let accent = Color(light: 0xFF5533, dark: 0xFF6A4A) // 番茄：只给直跳/你的动作
+}
+
 struct Entry: TimelineEntry {
     let date: Date
     let actions: [PinAction]
@@ -35,9 +44,10 @@ struct CellView: View {
                     .background(Color(hex: a.color))
                     .cornerRadius(11)
             }
-            Text(a.name).font(.system(size: 10)).lineLimit(1)
+            Text(a.name).font(.system(size: 10, weight: .bold, design: .rounded)).foregroundColor(CN.secondary).lineLimit(1)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle()) // 整格可点，点间隙回主 App 是系统默认（v2.0 撑满命中区）
     }
 }
 
@@ -85,7 +95,7 @@ struct PinWidgetView: View {
             if items.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "plus.circle").font(.system(size: 20))
-                    Text("打开 App，点 + 添加到小组件").font(.system(size: 11))
+                    Text("打开 App，点 + 添加到小组件").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -99,7 +109,7 @@ struct PinWidgetView: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 8)
         if #available(iOS 17.0, *) {
-            content.containerBackground(.fill.tertiary, for: .widget)
+            content.containerBackground(CN.canvas, for: .widget)
         } else {
             content
         }
@@ -107,6 +117,14 @@ struct PinWidgetView: View {
 }
 
 extension Color {
+    init(light: UInt64, dark: UInt64) {
+        self.init(uiColor: UIColor { t in
+            let v = t.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: Double((v >> 16) & 0xff) / 255,
+                           green: Double((v >> 8) & 0xff) / 255,
+                           blue: Double(v & 0xff) / 255, alpha: 1)
+        })
+    }
     init(hex: String) {
         var v: UInt64 = 0
         Scanner(string: hex).scanHexInt64(&v)
@@ -130,7 +148,8 @@ struct PinWidget: Widget {
 // v1.6：iOS 27 新 API RunSystemShortcutIntent，同类（Launcher Quick Widget /
 // Plain Launcher）不闪直跳就是它。SystemShortcut 不能程序构造：用户长按
 // 小组件「编辑小组件」亲自选 App/快捷指令，系统直跳不经过主 App。
-// 原 URL 小组件保留给自定义 scheme 深链和低版本。
+// 原 URL 小组件保留给自定义 scheme 深链和低版本（保留全部原有功能）。
+// 画廊预览无法伪造 SystemShortcut，空状态即预览样式。
 @available(iOS 27.0, *)
 struct DirectWidgetConfigurationIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource { "快捷直跳" }
@@ -165,21 +184,37 @@ struct DirectProvider: AppIntentTimelineProvider {
 struct DirectCellView: View {
     let shortcut: SystemShortcut
     let color: String
+    // App 内同名动作（用户追加：图标参考 App 内自定义图标）
+    var matched: PinAction? = nil
     var body: some View {
         VStack(spacing: 3) {
+            if let a = matched, let b64 = a.icon, let d = Data(base64Encoded: b64), let ui = UIImage(data: d) {
+                Image(uiImage: ui).resizable().scaledToFill()
+                    .frame(width: 38, height: 38).cornerRadius(11).clipped()
+            } else if let a = matched {
+                Image(systemName: a.symbol)
+                    .font(.system(size: 16))
+                    .foregroundColor(Color.white)
+                    .frame(width: 38, height: 38)
+                    .background(Color(hex: a.color))
+                    .cornerRadius(11)
+            } else {
+                Text(shortcut.displayRepresentation.title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Color.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.3)
+                    .padding(.horizontal, 2)
+                    .frame(width: 38, height: 38)
+                    .background(Color(hex: color))
+                    .cornerRadius(11)
+            }
             Text(shortcut.displayRepresentation.title)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(Color.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.3)
-                .padding(.horizontal, 2)
-                .frame(width: 38, height: 38)
-                .background(Color(hex: color))
-                .cornerRadius(11)
-            Text(shortcut.displayRepresentation.title)
-                .font(.system(size: 10)).lineLimit(1)
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundColor(CN.secondary).lineLimit(1)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle()) // 整格可点（同上）
     }
 }
 
@@ -191,7 +226,19 @@ struct DirectWidgetView: View {
     var body: some View {
         let cols: Int = family == .systemSmall ? 2 : 5
         let limit: Int = family == .systemSmall ? 4 : (family == .systemMedium ? 10 : 20)
-        let items: [SystemShortcut] = Array(entry.configuration.shortcuts.prefix(limit))
+        // 用户追加：展示顺序按 App 内排序（同名动作在 App 里的位置），
+        // 图标参考 App 内自定义图标/符号色；App 里没有同名的排后面保原序。
+        // 跳转仍是 RunSystemShortcutIntent 直跳，排序/图标只是展示层。
+        let appActions = PinStore.loadAll()
+        func appIndex(_ sc: SystemShortcut) -> Int {
+            let title = sc.displayRepresentation.title.lowercased().trimmingCharacters(in: .whitespaces)
+            return appActions.firstIndex { $0.name.lowercased().trimmingCharacters(in: .whitespaces) == title } ?? Int.max
+        }
+        let sorted = entry.configuration.shortcuts.enumerated().sorted {
+            let a = appIndex($0.element), b = appIndex($1.element)
+            return a != b ? a < b : $0.offset < $1.offset
+        }.map { $0.element }
+        let items: [SystemShortcut] = Array(sorted.prefix(limit))
         let rows: [[(offset: Int, element: SystemShortcut)]] =
             stride(from: 0, to: items.count, by: cols).map {
                 Array(Array(items.enumerated())[$0..<min($0 + cols, items.count)])
@@ -199,8 +246,8 @@ struct DirectWidgetView: View {
         let content = Group {
             if items.isEmpty {
                 VStack(spacing: 6) {
-                    Image(systemName: "bolt.fill").font(.system(size: 20))
-                    Text("长按编辑小组件，添加应用").font(.system(size: 11))
+                    Image(systemName: "bolt.fill").font(.system(size: 20)).foregroundColor(CN.accent)
+                    Text("长按编辑小组件，添加应用").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundColor(CN.ink)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -210,7 +257,11 @@ struct DirectWidgetView: View {
                             ForEach(pair.element, id: \.offset) { item in
                                 Button(intent: RunSystemShortcutIntent(shortcut: item.element)) {
                                     DirectCellView(shortcut: item.element,
-                                                   color: Self.palette[item.offset % Self.palette.count])
+                                                   color: Self.palette[item.offset % Self.palette.count],
+                                                   matched: appActions.first {
+                                                       $0.name.lowercased().trimmingCharacters(in: .whitespaces) ==
+                                                       item.element.displayRepresentation.title.lowercased().trimmingCharacters(in: .whitespaces)
+                                                   })
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -226,7 +277,7 @@ struct DirectWidgetView: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 8)
-        content.containerBackground(.fill.tertiary, for: .widget)
+        content.containerBackground(CN.canvas, for: .widget)
     }
 }
 

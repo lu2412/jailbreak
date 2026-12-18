@@ -33,17 +33,26 @@ enum PinStore {
         PinAction(name: "相机", url: "camera://", symbol: "camera.fill", color: "007AFF"),
     ]
 
-    // 只返回已添加到小组件的（顺序即预览顺序）；全被移除时返回空，不回退默认
-    static func load() -> [PinAction] {
+    // 全部动作（App 内顺序：已添加在前=预览序，未添加在后）
+    static func loadAll() -> [PinAction] {
         if let d = groupDefaults?.data(forKey: key),
            let list = try? JSONDecoder().decode([PinAction].self, from: d), !list.isEmpty {
-            return list.filter { $0.inWidget != false }
+            return list
         }
         if let d = UserDefaults.standard.data(forKey: key),
            let list = try? JSONDecoder().decode([PinAction].self, from: d), !list.isEmpty {
-            return list.filter { $0.inWidget != false }
+            return list
         }
         return defaults
+    }
+    // 只返回已添加到小组件的（顺序即 App 内预览顺序，小组件照此展示）；全被移除时返回空
+    static func load() -> [PinAction] {
+        let all = loadAll()
+        // 无存档时 loadAll 给默认（全已添加）；有存档时按 inWidget 过滤保序
+        if groupDefaults?.data(forKey: key) == nil && UserDefaults.standard.data(forKey: key) == nil {
+            return all
+        }
+        return all.filter { $0.inWidget != false }
     }
 
     static func save(_ list: [PinAction]) {

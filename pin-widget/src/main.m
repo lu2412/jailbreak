@@ -1,5 +1,8 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+#import "DesignTokens.h" // Corner Nook 统一 Token（DESIGN.md）
 
 static NSString *const kGroup = @"group.com.donk.pinwidget";
 static NSString *const kKey = @"pin_actions_v1";
@@ -99,19 +102,20 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 @implementation EditVC
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithRed:0.96 green:0.97 blue:0.99 alpha:1];
+    self.view.backgroundColor = CNCNCanvas();
     self.title = self.action[@"name"] ? @"编辑动作" : @"添加动作";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"保存" style:UIBarButtonItemStyleDone target:self action:@selector(save)];
+    self.navigationItem.rightBarButtonItem.tintColor = CNCNAccent();
     NSArray *labels = @[@"名称（小组件图标下显示的名字）",@"URL（点按跳转地址，如 weixin://）",@"图标（SF Symbol 名，选了自定义图片则优先用图片）",@"颜色（图标底色，十六进制，如 07C160）"];
     NSArray *keys = @[@"name",@"url",@"symbol",@"color"];
     NSMutableArray *fs = [NSMutableArray array];
     CGFloat y = 110;
     for (NSUInteger i = 0; i < labels.count; i++) {
         UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(20,y,self.view.bounds.size.width-40,20)];
-        l.text = labels[i]; l.font = [UIFont systemFontOfSize:13]; l.textColor = UIColor.grayColor;
+        l.text = labels[i]; l.font = CNFontEyebrow(); l.textColor = CNCNSecondary();
         [self.view addSubview:l];
         UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(20,y+22,self.view.bounds.size.width-40,40)];
-        tf.text = self.action[keys[i]]; tf.backgroundColor = UIColor.whiteColor; tf.layer.cornerRadius = 10;
+        tf.text = self.action[keys[i]]; tf.backgroundColor = CNCNSurface(); tf.layer.cornerRadius = CNRadiusTile; tf.layer.cornerCurve = kCACornerCurveContinuous; tf.font = CNFontBody(); tf.textColor = CNCNText();
         tf.leftView = [[UIView alloc] initWithFrame:CGRectMake(0,0,10,1)]; tf.leftViewMode = UITextFieldViewModeAlways;
         tf.autocapitalizationType = UITextAutocapitalizationTypeNone; tf.autocorrectionType = UITextAutocorrectionTypeNo;
         [self.view addSubview:tf]; [fs addObject:tf];
@@ -119,8 +123,8 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     }
     self.fields = fs;
     self.preview = [[UIImageView alloc] initWithFrame:CGRectMake(20,y+6,56,56)];
-    self.preview.layer.cornerRadius = 14; self.preview.clipsToBounds = YES; self.preview.contentMode = UIViewContentModeScaleAspectFill;
-    self.preview.backgroundColor = UIColor.whiteColor;
+    self.preview.layer.cornerRadius = 16; self.preview.layer.cornerCurve = kCACornerCurveContinuous; self.preview.clipsToBounds = YES; self.preview.contentMode = UIViewContentModeScaleAspectFill;
+    self.preview.backgroundColor = CNCNSurface();
     if (self.action[@"icon"]) self.preview.image = [UIImage imageWithData:[[NSData alloc] initWithBase64EncodedString:self.action[@"icon"] options:0]];
     [self.view addSubview:self.preview];
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -129,7 +133,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [b addTarget:self action:@selector(pick) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:b];
     UILabel *note = [[UILabel alloc] initWithFrame:CGRectMake(20,y+72,self.view.bounds.size.width-40,40)];
-    note.numberOfLines = 0; note.font = [UIFont systemFontOfSize:12]; note.textColor = UIColor.grayColor;
+    note.numberOfLines = 0; note.font = CNFontMeta(); note.textColor = CNCNSecondary();
     note.text = @"自定义图标经 App Group 同步到小组件；App Group 未生效时小组件显示默认动作，自定义图标不会同步。";
     [self.view addSubview:note];
 }
@@ -173,16 +177,16 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         self.iconView = [[UIImageView alloc] initWithFrame:CGRectMake((f.size.width-44)/2,2,44,44)];
         [self.contentView addSubview:self.iconView];
         self.nameLabel = [[UILabel alloc] initWithFrame:CGRectMake(0,48,f.size.width,16)];
-        self.nameLabel.font = [UIFont systemFontOfSize:11];
+        self.nameLabel.font = CNRounded(11, UIFontWeightBold);
         self.nameLabel.textAlignment = NSTextAlignmentCenter;
-        self.nameLabel.textColor = UIColor.darkGrayColor;
+        self.nameLabel.textColor = CNCNSecondary();
         [self.contentView addSubview:self.nameLabel];
         self.xButton = [UIButton buttonWithType:UIButtonTypeCustom];
-        self.xButton.frame = CGRectMake((f.size.width-44)/2+44-10,-4,20,20);
-        self.xButton.backgroundColor = [UIColor colorWithRed:1 green:0.23 blue:0.19 alpha:1];
-        self.xButton.layer.cornerRadius = 10;
+        self.xButton.frame = CGRectMake((f.size.width-44)/2+44-12,0,24,24); // 框内，旧 -4 出界点按/复用易出问题
+        self.xButton.backgroundColor = CNCNAccent(); // 番茄只给你的动作：移除
+        self.xButton.layer.cornerRadius = 12;
         self.xButton.layer.borderWidth = 1.5;
-        self.xButton.layer.borderColor = UIColor.whiteColor.CGColor;
+        self.xButton.layer.borderColor = CNCNSurface().CGColor;
         [self.xButton setTitle:@"×" forState:UIControlStateNormal];
         self.xButton.titleLabel.font = [UIFont boldSystemFontOfSize:13];
         self.xButton.hidden = YES;
@@ -192,6 +196,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     return self;
 }
 - (void)xTap { if (self.onRemove) self.onRemove(); }
+- (void)prepareForReuse { [super prepareForReuse]; self.onRemove = nil; self.iconView.image = nil; self.xButton.hidden = YES; }
 @end
 
 @interface ListVC : UITableViewController <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout>
@@ -200,15 +205,27 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIButton *doneButton;
 @property (nonatomic, assign) BOOL previewEditing;
+@property (nonatomic, assign) BOOL previewMoving;
+@property (nonatomic, assign) BOOL previewOrderDirty;
+@property (nonatomic, strong) UIView *dock;
 @end
 @implementation ListVC
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"快捷跳转";
     self.actions = LoadActions();
-    self.tableView.rowHeight = 60;
-    self.tableView.backgroundColor = [UIColor colorWithRed:0.96 green:0.97 blue:0.99 alpha:1];
+    self.tableView.rowHeight = 76;
+    self.tableView.backgroundColor = CNCNCanvas();
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone; // 无发丝线，雾灰/白分离
+    self.tableView.contentInset = UIEdgeInsetsMake(0,0,120,0); // dock 下留白（DESIGN §5）
+    UINavigationBarAppearance *nav = [[UINavigationBarAppearance alloc] init];
+    [nav configureWithTransparentBackground];
+    nav.titleTextAttributes = @{NSFontAttributeName: CNFontCardTitle(), NSForegroundColorAttributeName: CNCNInk()};
+    self.navigationController.navigationBar.standardAppearance = nav;
+    self.navigationController.navigationBar.scrollEdgeAppearance = nav;
+    self.navigationController.navigationBar.tintColor = CNCNInk();
     [self buildHeader];
+    [self buildDock];
     self.navigationItem.rightBarButtonItems = @[
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)],
         self.editButtonItem];
@@ -217,56 +234,95 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 // 头部：渐变卡 + 状态行 + 小组件预览（照启动器：预览在上、列表在下）。
 // v1.9 预览可编辑：长按预览图标进编辑（右上角 X 移除、拖动实时排序），
 // 下方列表点绿色 + 添加到预览；每次增删排序都 SaveActions 实时刷小组件。
+// 头部（Corner Nook，DESIGN.md）：墨色 hero 卡（圆角34）左下咬口嵌白胶囊，
+// 状态行 + 白面预览卡（圆角30，无边框无阴影）。番茄只给直跳点/移除/添加盘点。
 - (void)buildHeader {
     CGFloat w = UIScreen.mainScreen.bounds.size.width;
     NSInteger cols = 5;
     NSInteger sel = SelectedCount(self.actions);
     NSInteger rows = MAX(1, (NSInteger)ceil(sel / (double)cols));
-    CGFloat previewH = 26 + rows * 66 + 12;
-    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,124 + previewH)];
-    CAGradientLayer *g = [CAGradientLayer layer];
-    g.frame = CGRectMake(16,8,w-32,80);
-    g.colors = @[(id)[UIColor colorWithRed:0.35 green:0.35 blue:0.95 alpha:1].CGColor,(id)[UIColor colorWithRed:0.65 green:0.30 blue:0.95 alpha:1].CGColor];
-    g.startPoint = CGPointMake(0,0); g.endPoint = CGPointMake(1,1); g.cornerRadius = 20;
-    [hdr.layer addSublayer:g];
-    UILabel *hl = [[UILabel alloc] initWithFrame:CGRectMake(36,24,300,28)];
-    hl.text = @"快捷跳转"; hl.font = [UIFont boldSystemFontOfSize:22]; hl.textColor = UIColor.whiteColor;
-    [hdr addSubview:hl];
-    UILabel *hs = [[UILabel alloc] initWithFrame:CGRectMake(36,54,w-72,20)];
-    hs.text = @"iOS 27 用「快捷直跳」小组件，点按不闪"; hs.font = [UIFont systemFontOfSize:13]; hs.textColor = [UIColor colorWithWhite:1 alpha:0.85];
-    [hdr addSubview:hs];
-    // 状态行：桌面实际放的是哪种小组件 + App Group 是否生效（查不到先占位）
-    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(20,92,w-40,24)];
+    CGFloat previewH = 30 + rows * 66 + 16;
+    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,176 + previewH)];
+    hdr.backgroundColor = CNCNCanvas();
+    // hero：墨卡（streak card 式），左下咬口
+    UIView *hero = [[UIView alloc] initWithFrame:CGRectMake(CNMargin,8,w-CNMargin*2,140)];
+    hero.backgroundColor = CNCNInk();
+    hero.layer.cornerRadius = CNRadiusHero;
+    hero.layer.cornerCurve = kCACornerCurveContinuous;
+    [hdr addSubview:hero];
+    UILabel *eyebrow = [[UILabel alloc] initWithFrame:CGRectMake(20,16,w-80,18)];
+    eyebrow.text = @"iOS 27 直跳 · 不回主 App"; eyebrow.font = CNFontEyebrow();
+    eyebrow.textColor = [UIColor colorWithWhite:0.65 alpha:1];
+    [hero addSubview:eyebrow];
+    UILabel *hl = [[UILabel alloc] initWithFrame:CGRectMake(20,36,300,42)];
+    hl.text = @"快捷跳转"; hl.font = CNFontDisplay(); hl.textColor = CNCNCanvas();
+    [hero addSubview:hl];
+    // 玻璃 chip（黑34% over ultra-thin，DESIGN §4）：右上版本
+    UIVisualEffectView *chip = CNGlass(CGRectMake(w-CNMargin*2-86,16,66,28), 14, NO);
+    UILabel *chipL = [[UILabel alloc] initWithFrame:chip.bounds];
+    chipL.text = @"v2.0"; chipL.font = CNFontChip(); chipL.textAlignment = NSTextAlignmentCenter;
+    chipL.textColor = UIColor.whiteColor;
+    [chip.contentView addSubview:chipL];
+    [hero addSubview:chip];
+    // 咬口：画布色圆角块切左下角 + 7pt 间隙内嵌白胶囊（番茄点=直跳活状态）
+    UIView *bite = [[UIView alloc] initWithFrame:CGRectMake(-7,140-CNAuthorPillH-CNNookGap*2,CNAuthorPillW+CNNookGap*2+7,CNAuthorPillH+CNNookGap*2+7)];
+    bite.backgroundColor = CNCNCanvas();
+    bite.layer.cornerRadius = CNRadiusNook;
+    bite.layer.cornerCurve = kCACornerCurveContinuous;
+    [hero addSubview:bite];
+    UIView *pill = [[UIView alloc] initWithFrame:CGRectMake(0,140-CNAuthorPillH,CNAuthorPillW,CNAuthorPillH)];
+    pill.backgroundColor = CNCNSurface();
+    pill.layer.cornerRadius = CNAuthorPillH/2;
+    pill.layer.cornerCurve = kCACornerCurveContinuous;
+    [hero addSubview:pill];
+    UIView *dot = [[UIView alloc] initWithFrame:CGRectMake(14,18,8,8)];
+    dot.backgroundColor = CNCNAccent(); dot.layer.cornerRadius = 4;
+    [pill addSubview:dot];
+    UILabel *pillL = [[UILabel alloc] initWithFrame:CGRectMake(28,6,CNAuthorPillW-34,18)];
+    pillL.text = @"快捷直跳"; pillL.font = CNFontPillName(); pillL.textColor = CNCNInk();
+    [pill addSubview:pillL];
+    UILabel *pillS = [[UILabel alloc] initWithFrame:CGRectMake(28,24,CNAuthorPillW-34,14)];
+    pillS.text = @"长按编辑选应用"; pillS.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightMedium];
+    pillS.textColor = CNCNSecondary();
+    [pill addSubview:pillS];
+    // 状态行
+    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(CNMargin,156,w-CNMargin*2,36)];
     self.statusLabel.numberOfLines = 2;
-    self.statusLabel.font = [UIFont systemFontOfSize:12];
-    self.statusLabel.textColor = GroupDefaults() ? UIColor.grayColor : [UIColor colorWithRed:1 green:0.23 blue:0.19 alpha:1];
+    self.statusLabel.font = CNFontMeta();
+    self.statusLabel.textColor = GroupDefaults() ? CNCNSecondary() : CNCNAccent();
     self.statusLabel.text = GroupDefaults() ? @"正在查桌面小组件…" : @"⚠ App Group 未生效（签名去掉了）：小组件图标不会实时同步，须带 App Group 证书签装";
     [hdr addSubview:self.statusLabel];
-    UILabel *pl = [[UILabel alloc] initWithFrame:CGRectMake(20,120,w-100,20)];
-    pl.text = @"小组件预览（长按编辑：拖动排序，× 移除）"; pl.font = [UIFont systemFontOfSize:13]; pl.textColor = UIColor.grayColor;
+    CGFloat py = 196;
+    UILabel *pl = [[UILabel alloc] initWithFrame:CGRectMake(CNMargin+4,py,w-120,22)];
+    pl.text = @"小组件预览"; pl.font = CNFontCardTitle(); pl.textColor = CNCNInk();
     [hdr addSubview:pl];
+    UILabel *ps = [[UILabel alloc] initWithFrame:CGRectMake(CNMargin+4,py+22,w-120,16)];
+    ps.text = @"长按编辑：拖动排序，× 移除"; ps.font = CNFontMeta(); ps.textColor = CNCNSecondary();
+    [hdr addSubview:ps];
     self.doneButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.doneButton.frame = CGRectMake(w-76,116,60,28);
+    self.doneButton.frame = CGRectMake(w-CNMargin-64,py,64,32);
     [self.doneButton setTitle:@"完成" forState:UIControlStateNormal];
+    self.doneButton.titleLabel.font = CNFontPillName();
+    self.doneButton.tintColor = CNCNAccent();
     self.doneButton.hidden = !self.previewEditing;
     [self.doneButton addTarget:self action:@selector(endPreviewEdit) forControlEvents:UIControlEventTouchUpInside];
     [hdr addSubview:self.doneButton];
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16,144,w-32,rows*66+12)];
-    card.backgroundColor = UIColor.whiteColor; card.layer.cornerRadius = 20;
+    UIView *card = CNCard(CGRectMake(CNMargin,py+44,w-CNMargin*2,rows*66+16), CNRadiusCard);
     [hdr addSubview:card];
     if (sel == 0) {
         UILabel *empty = [[UILabel alloc] initWithFrame:card.bounds];
         empty.text = @"还没添加，点下方列表的 + 添加到小组件";
-        empty.font = [UIFont systemFontOfSize:13]; empty.textColor = UIColor.grayColor;
+        empty.font = CNFontBody(); empty.textColor = CNCNSecondary();
         empty.textAlignment = NSTextAlignmentCenter;
         [card addSubview:empty];
+        self.previewView = nil;
     } else {
         UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
-        CGFloat cellW = (w-32-24) / cols;
+        CGFloat cellW = (w-CNMargin*2-24) / cols;
         layout.itemSize = CGSizeMake(cellW, 66);
         layout.minimumInteritemSpacing = 0;
         layout.minimumLineSpacing = 0;
-        layout.sectionInset = UIEdgeInsetsMake(6,12,6,12);
+        layout.sectionInset = UIEdgeInsetsMake(8,12,8,12);
         self.previewView = [[UICollectionView alloc] initWithFrame:card.bounds collectionViewLayout:layout];
         self.previewView.backgroundColor = UIColor.clearColor;
         self.previewView.dataSource = self;
@@ -274,11 +330,52 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         self.previewView.scrollEnabled = NO;
         [self.previewView registerClass:[PreviewCell class] forCellWithReuseIdentifier:@"p"];
         UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(previewLongPress:)];
+        lp.minimumPressDuration = 0.35;
         [self.previewView addGestureRecognizer:lp];
         [card addSubview:self.previewView];
     }
+    hdr.frame = CGRectMake(0,0,0,py+44+rows*66+16+CNSectionGap);
     self.tableView.tableHeaderView = hdr;
     [self refreshWidgetStatus];
+}
+// 分离悬浮 dock（DESIGN §4）：白玻璃胶囊（预览/动作计数）+ 独立 64pt 墨盘添加钮带番茄点。
+// 唯一带阴影的系统元素（ink 10% / r22 / y10）。液态玻璃：26+ 真玻璃，以下 ultraThin。
+- (void)buildDock {
+    [self.dock removeFromSuperview];
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    UIView *dock = [[UIView alloc] initWithFrame:CGRectMake(CNMargin,h-104,w-CNMargin*2,CNDockHeight)];
+    dock.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleWidth;
+    UIVisualEffectView *capsule = CNGlass(CGRectMake(0,0,w-CNMargin*2-CNDockHeight-10,CNDockHeight), CNDockHeight/2, NO);
+    capsule.layer.shadowColor = CNCNInk().CGColor;
+    capsule.layer.shadowOpacity = 0.10; capsule.layer.shadowRadius = 22;
+    capsule.layer.shadowOffset = CGSizeMake(0,10);
+    UILabel *dl = [[UILabel alloc] initWithFrame:CGRectMake(20,10,capsule.bounds.size.width-40,20)];
+    dl.text = [NSString stringWithFormat:@"已添加 %ld 个", (long)SelectedCount(self.actions)];
+    dl.font = CNFontPillName(); dl.textColor = CNCNInk();
+    [capsule.contentView addSubview:dl];
+    UILabel *ds = [[UILabel alloc] initWithFrame:CGRectMake(20,32,capsule.bounds.size.width-40,16)];
+    ds.text = @"桌面用「快捷直跳」不闪"; ds.font = CNFontMeta(); ds.textColor = CNCNSecondary();
+    [capsule.contentView addSubview:ds];
+    [dock addSubview:capsule];
+    UIButton *addDisc = [UIButton buttonWithType:UIButtonTypeCustom];
+    addDisc.frame = CGRectMake(w-CNMargin*2-CNDockHeight,0,CNDockHeight,CNDockHeight);
+    addDisc.backgroundColor = CNCNInk();
+    addDisc.layer.cornerRadius = CNDockHeight/2;
+    addDisc.layer.cornerCurve = kCACornerCurveContinuous;
+    addDisc.layer.shadowColor = CNCNInk().CGColor;
+    addDisc.layer.shadowOpacity = 0.10; addDisc.layer.shadowRadius = 22;
+    addDisc.layer.shadowOffset = CGSizeMake(0,10);
+    [addDisc setImage:[UIImage systemImageNamed:@"plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightBold]] forState:UIControlStateNormal];
+    addDisc.tintColor = CNCNCanvas();
+    [addDisc addTarget:self action:@selector(add) forControlEvents:UIControlEventTouchUpInside];
+    UIView *tdot = [[UIView alloc] initWithFrame:CGRectMake(CNDockHeight-18,6,14,14)];
+    tdot.backgroundColor = CNCNAccent(); tdot.layer.cornerRadius = 7;
+    tdot.layer.borderWidth = 2; tdot.layer.borderColor = CNCNCanvas().CGColor;
+    tdot.userInteractionEnabled = NO;
+    [addDisc addSubview:tdot];
+    [dock addSubview:addDisc];
+    [self.view addSubview:dock];
+    self.dock = dock;
 }
 // 查桌面小组件种类，状态行明示：还回主 App 多半是桌面仍是旧 URL 小组件
 - (void)refreshWidgetStatus {
@@ -295,8 +392,17 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         else if (old) t = @"⚠ 桌面还是旧 URL 小组件，所以点按先回本 App 再跳。长按桌面删掉它，添加「快捷直跳」再长按编辑选应用";
         else t = @"桌面还没添加小组件：长按桌面 → 添加「快捷直跳」（不闪）";
         ws.statusLabel.text = t;
-        ws.statusLabel.textColor = (old && !direct) ? [UIColor colorWithRed:1 green:0.23 blue:0.19 alpha:1] : UIColor.grayColor;
+        ws.statusLabel.textColor = (old && !direct) ? CNCNAccent() : CNCNSecondary();
     };
+    // 签后自检：appex/元数据被签名工具丢弃时当场明示（直跳编辑页崩的常见因）
+    NSString *appex = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns/PinWidgetExtension.appex"];
+    BOOL appexOK = [[NSFileManager defaultManager] fileExistsAtPath:appex];
+    BOOL metaOK = [[NSFileManager defaultManager] fileExistsAtPath:[appex stringByAppendingPathComponent:@"Metadata.appintents/extract.actionsdata"]];
+    if (!appexOK || !metaOK) {
+        self.statusLabel.text = @"⚠ 签名把小组件扩展或其元数据弄丢了：换签名工具重签，保留 PlugIns 里的扩展";
+        self.statusLabel.textColor = CNCNAccent();
+        return;
+    }
     [reloader performSelector:@selector(currentKinds:) withObject:cb];
 }
 - (void)viewWillAppear:(BOOL)animated {
@@ -306,26 +412,37 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 - (void)endPreviewEdit {
     self.previewEditing = NO;
     self.doneButton.hidden = YES;
-    [self.previewView reloadData];
+    for (PreviewCell *c in self.previewView.visibleCells) c.xButton.hidden = YES;
 }
+// v2.0 长按闪退修复：v1.9 在 Began 里先 reloadData 再同帧 beginInteractiveMovement，
+// reload 把 cell 全部作废、layout 还没重建就开始交互拖动，iOS 27 直接 trap。
+// 改法：不 reload，只把可见 cell 的 × 显示出来；layoutIfNeeded 后再 begin 并查返回值；
+// 拖动中 moveItem 不 reload 表格（旧写法拖动中刷表头集合视图同样危险），松手再刷。
 - (void)previewLongPress:(UILongPressGestureRecognizer *)gr {
+    if (!self.previewView) return;
     NSIndexPath *ip = [self.previewView indexPathForItemAtPoint:[gr locationInView:self.previewView]];
     switch (gr.state) {
-        case UIGestureRecognizerStateBegan:
-            if (!ip) return;
+        case UIGestureRecognizerStateBegan: {
+            if (!ip || ip.item >= SelectedCount(self.actions)) return;
             self.previewEditing = YES;
             self.doneButton.hidden = NO;
-            [self.previewView reloadData];
-            [self.previewView beginInteractiveMovementForItemAtIndexPath:ip];
+            for (PreviewCell *c in self.previewView.visibleCells) c.xButton.hidden = NO;
+            [self.previewView layoutIfNeeded];
+            self.previewMoving = [self.previewView beginInteractiveMovementForItemAtIndexPath:ip];
             break;
+        }
         case UIGestureRecognizerStateChanged:
-            [self.previewView updateInteractiveMovementTargetPosition:[gr locationInView:self.previewView]];
+            if (self.previewMoving)
+                [self.previewView updateInteractiveMovementTargetPosition:[gr locationInView:self.previewView]];
             break;
         case UIGestureRecognizerStateEnded:
-            [self.previewView endInteractiveMovement];
+            if (self.previewMoving) [self.previewView endInteractiveMovement];
+            self.previewMoving = NO;
+            if (self.previewOrderDirty) { self.previewOrderDirty = NO; [self.tableView reloadData]; [self buildDock]; }
             break;
         default:
-            [self.previewView cancelInteractiveMovement];
+            if (self.previewMoving) [self.previewView cancelInteractiveMovement];
+            self.previewMoving = NO;
             break;
     }
 }
@@ -334,6 +451,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
     PreviewCell *c = [cv dequeueReusableCellWithReuseIdentifier:@"p" forIndexPath:ip];
+    if (ip.item >= (NSInteger)self.actions.count) return c; // 防 reload 竞态越界
     NSDictionary *a = self.actions[ip.item]; // 已添加排在前面，预览序=数组序
     c.iconView.image = PinIconImage(a, 44);
     c.nameLabel.text = a[@"name"];
@@ -343,13 +461,13 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     c.onRemove = ^{ [ws removeFromWidgetAtIndex:idx]; };
     return c;
 }
-- (BOOL)collectionView:(UICollectionView *)cv canMoveItemAtIndexPath:(NSIndexPath *)ip { return YES; }
+- (BOOL)collectionView:(UICollectionView *)cv canMoveItemAtIndexPath:(NSIndexPath *)ip { return ip.item < SelectedCount(self.actions); }
 - (void)collectionView:(UICollectionView *)cv moveItemAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
     id a = self.actions[from.item];
     [self.actions removeObjectAtIndex:from.item];
     [self.actions insertObject:a atIndex:to.item];
-    SaveActions(self.actions); // 拖动排序实时同步小组件
-    [self.tableView reloadData];
+    SaveActions(self.actions); // 拖动排序实时同步小组件；表格松手再刷（见 previewLongPress）
+    self.previewOrderDirty = YES;
 }
 - (void)removeFromWidgetAtIndex:(NSInteger)idx {
     NSInteger sel = SelectedCount(self.actions);
@@ -360,6 +478,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [self.actions insertObject:a atIndex:sel - 1]; // 落到未添加区第一个
     SaveActions(self.actions);
     [self buildHeader];
+    [self buildDock];
     [self.tableView reloadData];
 }
 - (void)addToWidget:(UIButton *)b {
@@ -373,6 +492,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [self.actions insertObject:a atIndex:sel]; // 追加到预览末尾
     SaveActions(self.actions);
     [self buildHeader];
+    [self buildDock];
     [self.tableView reloadData];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
@@ -385,10 +505,25 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
     NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效（签名工具去掉了），小组件只能显示默认动作，编辑/图标不会同步。换带 App Group 的证书签可解决。\n";
-    return [warn stringByAppendingString:@"不闪直跳（iOS 27）：删掉桌面旧的「快捷跳转」小组件，添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。旧「快捷跳转」走 URL 转跳，会闪一下，只适合自定义深链和自定义图标。版本 1.9"];
+    return [warn stringByAppendingString:@"不闪直跳（iOS 27）：删掉桌面旧的「快捷跳转」小组件，添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。旧「快捷跳转」走 URL 转跳，会闪一下，只适合自定义深链和自定义图标；点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.0"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
+    // Corner Nook 行卡：白面圆角26、无边框无阴影，雾灰间隙分离
+    c.backgroundColor = CNCNCanvas();
+    c.contentView.backgroundColor = CNCNCanvas();
+    UIView *rowCard = [[UIView alloc] initWithFrame:CGRectInset(c.bounds, CNMargin, 5)];
+    rowCard.backgroundColor = CNCNSurface();
+    rowCard.layer.cornerRadius = CNRadiusTile;
+    rowCard.layer.cornerCurve = kCACornerCurveContinuous;
+    rowCard.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    c.backgroundView = rowCard;
+    c.selectedBackgroundView = [[UIView alloc] initWithFrame:rowCard.frame];
+    c.selectedBackgroundView.backgroundColor = CNCNWell();
+    c.selectedBackgroundView.layer.cornerRadius = CNRadiusTile;
+    c.textLabel.font = CNFontPillName(); c.textLabel.textColor = CNCNInk();
+    c.detailTextLabel.font = CNFontMeta(); c.detailTextLabel.textColor = CNCNSecondary();
+    c.indentationWidth = CNMargin + 4; c.indentationLevel = 1;
     if (ip.section == 1) {
         c.textLabel.text = @"添加动作"; c.detailTextLabel.text = nil; c.imageView.image = [UIImage systemImageNamed:@"plus.circle.fill"];
         c.accessoryView = nil; c.accessoryType = UITableViewCellAccessoryNone;
@@ -404,13 +539,14 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     addB.frame = CGRectMake(0,3,36,30);
     BOOL inW = [a[@"inWidget"] boolValue];
     [addB setImage:[UIImage systemImageNamed:inW ? @"checkmark.circle.fill" : @"plus.circle.fill"] forState:UIControlStateNormal];
-    addB.tintColor = inW ? UIColor.systemGrayColor : [UIColor colorWithRed:0.2 green:0.78 blue:0.35 alpha:1];
+    addB.tintColor = inW ? CNCNTertiary() : CNCNAccent();
     addB.tag = ip.row;
     [addB addTarget:self action:@selector(addToWidget:) forControlEvents:UIControlEventTouchUpInside];
     [acc addSubview:addB];
     UIButton *infoB = [UIButton buttonWithType:UIButtonTypeSystem];
     infoB.frame = CGRectMake(40,3,36,30);
     [infoB setImage:[UIImage systemImageNamed:@"info.circle"] forState:UIControlStateNormal];
+    infoB.tintColor = CNCNSecondary();
     infoB.tag = ip.row;
     [infoB addTarget:self action:@selector(infoTap:) forControlEvents:UIControlEventTouchUpInside];
     [acc addSubview:infoB];
@@ -437,7 +573,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     if (s == UITableViewCellEditingStyleDelete) {
         [self.actions removeObjectAtIndex:ip.row]; SaveActions(self.actions);
         [t deleteRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationAutomatic];
-        [self buildHeader];
+        [self buildHeader]; [self buildDock];
     }
 }
 - (void)add { [self editIndex:-1]; }
@@ -451,7 +587,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         if (idx >= 0) ws.actions[idx] = m;
         else [ws.actions insertObject:m atIndex:SelectedCount(ws.actions)]; // 新动作直接进小组件预览末尾
         SaveActions(ws.actions);
-        [ws buildHeader]; [ws.tableView reloadData];
+        [ws buildHeader]; [ws buildDock]; [ws.tableView reloadData];
     };
     [self.navigationController pushViewController:vc animated:YES];
 }
@@ -459,9 +595,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 
 // 启动图同色（与 UILaunchScreen 的 LaunchColor 一致）：透明窗会被系统渲染成黑，
 // 转跳闪的那一下必须是这个浅色，和淘宝等目标 App 的白启动页衔接才不黑。
-static UIColor *LaunchColor(void) {
-    return [UIColor colorWithRed:0.96 green:0.97 blue:0.99 alpha:1];
-}
+static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) NSURL *pendingURL;
