@@ -151,7 +151,7 @@ static UIColor *HexColor(NSString *hex) {
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
     NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效（签名工具去掉了），小组件只能显示默认动作，编辑不会同步。换带 App Group 的证书签可解决。\n";
-    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。iOS 27 直跳不闪：添加「快捷直跳」小组件，长按编辑选应用。版本 1.6"];
+    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。iOS 27 直跳不闪：添加「快捷直跳」小组件，长按编辑选应用。版本 1.7"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -223,32 +223,28 @@ static UIColor *LaunchColor(void) {
 @property (nonatomic, assign) NSInteger openAttempts;
 @property (nonatomic, strong) UIView *coverView;
 @property (nonatomic, assign) BOOL uiBuilt;
+@property (nonatomic, copy) NSString *lastJumpKey;
+@property (nonatomic, strong) NSDate *lastJumpDate;
 - (void)handleJumpURL:(NSURL *)url;
+- (void)handleDidBecomeActive;
 - (void)buildUI;
 - (void)showCover;
 - (void)hideCover;
 @end
 @implementation AppDelegate
+// iOS 27 SDK 编译的 App 必须采用 UIScene 生命周期：v1.6 没采用，
+// 启动即被 ___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption trap（.ips 实证）。
+// 窗口改由 SceneDelegate 建，这里只交配置。
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)o {
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    self.window.backgroundColor = LaunchColor();
-    NSURL *u = o[UIApplicationLaunchOptionsURLKey];
-    if (u) {
-        // 冷启动转跳：不建列表界面，根视图刷启动图同色（透明=黑屏），
-        // 窗口露出来之前就先发起转跳，闪一下最短
-        UIViewController *blank = [[UIViewController alloc] init];
-        blank.view.backgroundColor = LaunchColor();
-        self.window.rootViewController = blank;
-        [self handleJumpURL:u];
-        [self.window makeKeyAndVisible];
-    } else {
-        [self buildUI];
-        [self.window makeKeyAndVisible];
-    }
     return YES;
 }
+- (UISceneConfiguration *)application:(UIApplication *)app configurationForConnectingSceneSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+    UISceneConfiguration *config = [[UISceneConfiguration alloc] initWithName:@"Default Configuration" sessionRole:session.role];
+    config.delegateClass = NSClassFromString(@"SceneDelegate");
+    return config;
+}
 - (void)buildUI {
-    if (self.uiBuilt) return;
+    if (self.uiBuilt || !self.window) return;
     self.uiBuilt = YES;
     ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
@@ -256,7 +252,7 @@ static UIColor *LaunchColor(void) {
 // 退后台时盖启动图同色遮罩：小组件点按热启动时系统先露的快照是浅色空页，
 // 不露列表界面、也不黑（透明遮罩+根视图 alpha 0 会被渲染成黑，v1.4 实证）
 - (void)showCover {
-    if (!self.uiBuilt || self.coverView) return;
+    if (!self.uiBuilt || self.coverView || !self.window) return;
     self.coverView = [[UIView alloc] initWithFrame:self.window.bounds];
     self.coverView.backgroundColor = LaunchColor();
     self.coverView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -266,13 +262,17 @@ static UIColor *LaunchColor(void) {
     [self.coverView removeFromSuperview];
     self.coverView = nil;
 }
-- (void)applicationWillResignActive:(UIApplication *)app { [self showCover]; }
 // 小组件点按：系统把 pinwidget://open?u=<目标> 交给主 App，这里解出目标立即转跳（无延迟）。
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary *)options {
     [self handleJumpURL:url];
     return YES;
 }
 - (void)handleJumpURL:(NSURL *)url {
+    // scene 与 app 两条 openURL 通道可能重复送达同一 URL，1 秒内去重防重复转跳
+    if ([self.lastJumpKey isEqualToString:url.absoluteString] &&
+        [self.lastJumpDate timeIntervalSinceNow] > -1) return;
+    self.lastJumpKey = url.absoluteString;
+    self.lastJumpDate = [NSDate date];
     NSURL *target = nil;
     if ([url.scheme isEqualToString:@"pinwidget"]) {
         for (NSURLQueryItem *q in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems) {
@@ -290,7 +290,7 @@ static UIColor *LaunchColor(void) {
     // 太早被系统拒了，didBecomeActive 时再补一次
     [self openPending];
 }
-- (void)applicationDidBecomeActive:(UIApplication *)app {
+- (void)handleDidBecomeActive {
     // pending 超过 3 秒说明是上次转跳的残留（手动打开 App），丢掉不乱跳
     if (self.pendingURL && [self.pendingDate timeIntervalSinceNow] < -3) {
         self.pendingURL = nil;
@@ -322,6 +322,40 @@ static UIColor *LaunchColor(void) {
         [root presentViewController:ac animated:YES completion:nil];
     }];
 }
+@end
+// UIScene 生命周期（iOS 27 SDK 强制，见 AppDelegate 注释）
+@interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property (nonatomic, strong) UIWindow *window;
+@end
+@implementation SceneDelegate
+- (AppDelegate *)appDelegate { return (AppDelegate *)[UIApplication sharedApplication].delegate; }
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+    if (![scene isKindOfClass:[UIWindowScene class]]) return;
+    AppDelegate *ad = [self appDelegate];
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    self.window.backgroundColor = LaunchColor();
+    ad.window = self.window;
+    NSURL *u = options.URLContexts.anyObject.URL;
+    if (u) {
+        // 冷启动转跳：不建列表界面，根视图刷启动图同色（透明=黑屏），
+        // 窗口露出来之前就先发起转跳，闪一下最短
+        UIViewController *blank = [[UIViewController alloc] init];
+        blank.view.backgroundColor = LaunchColor();
+        self.window.rootViewController = blank;
+        [ad handleJumpURL:u];
+        [self.window makeKeyAndVisible];
+    } else {
+        [ad buildUI];
+        [self.window makeKeyAndVisible];
+    }
+}
+// 小组件点按热启动：URL 经 scene 通道送达（冷启动走 willConnect 的 URLContexts）
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)contexts {
+    NSURL *u = contexts.anyObject.URL;
+    if (u) [[self appDelegate] handleJumpURL:u];
+}
+- (void)sceneWillResignActive:(UIScene *)scene { [[self appDelegate] showCover]; }
+- (void)sceneDidBecomeActive:(UIScene *)scene { [[self appDelegate] handleDidBecomeActive]; }
 @end
 int main(int argc, char *argv[]) {
     @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class])); }
