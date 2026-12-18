@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#import <dlfcn.h>
 #import "DesignTokens.h" // Corner Nook 统一 Token（DESIGN.md）
 
 static NSString *const kGroup = @"group.com.donk.pinwidget";
@@ -22,6 +23,27 @@ static NSArray *PinDefaults(void) {
 static NSUserDefaults *GroupDefaults(void) {
     if (![[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:kGroup]) return nil;
     return [[NSUserDefaults alloc] initWithSuiteName:kGroup];
+}
+// v2.3 诊断：读自己签名里的 entitlements，分清两种丢法——
+// ① entitlement 里根本没有 group = 签名工具把权限清空了（重签时保留 entitlements）；
+// ② 有 group 但容器拿不到 = 描述文件里没这个 App Group（证书后台没建/没勾，
+//    或签名工具改了 bundleId 后 profile 对不上）。SecTask 是 Security 框架私有符号，动态取。
+static BOOL SignedEntitlementHasGroup(void) {
+    void *h = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW);
+    if (!h) return NO;
+    typedef void *(*CreateFn)(void *);
+    typedef void *(*CopyFn)(void *, const char *, void **);
+    CreateFn create = (CreateFn)dlsym(h, "SecTaskCreateFromSelf");
+    CopyFn copy = (CopyFn)dlsym(h, "SecTaskCopyValueForEntitlement");
+    if (!create || !copy) return NO;
+    void *task = create(NULL);
+    if (!task) return NO;
+    CFTypeRef v = (CFTypeRef)copy(task, "com.apple.security.application-groups", NULL);
+    BOOL ok = v && CFGetTypeID(v) == CFArrayGetTypeID() &&
+              [(__bridge NSArray *)v containsObject:kGroup];
+    if (v) CFRelease(v);
+    CFRelease(task);
+    return ok;
 }
 static NSMutableArray *LoadActions(void) {
     NSData *d = [GroupDefaults() dataForKey:kKey] ?: [[NSUserDefaults standardUserDefaults] dataForKey:kKey];
@@ -174,29 +196,29 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 @implementation PreviewCell
 - (instancetype)initWithFrame:(CGRect)f {
     if ((self = [super initWithFrame:f])) {
-        self.iconView = [[UIImageView alloc] initWithFrame:CGRectMake((f.size.width-44)/2,2,44,44)];
+        self.iconView = [[UIImageView alloc] initWithFrame:CGRectMake((f.size.width-48)/2,6,48,48)];
         [self.contentView addSubview:self.iconView];
-        self.nameLabel = [[UILabel alloc] initWithFrame:CGRectMake(0,48,f.size.width,16)];
+        self.nameLabel = [[UILabel alloc] initWithFrame:CGRectMake(0,56,f.size.width,16)];
         self.nameLabel.font = CNRounded(11, UIFontWeightBold);
         self.nameLabel.textAlignment = NSTextAlignmentCenter;
         self.nameLabel.textColor = CNCNSecondary();
         [self.contentView addSubview:self.nameLabel];
         self.xButton = [UIButton buttonWithType:UIButtonTypeCustom];
-        self.xButton.frame = CGRectMake((f.size.width-44)/2+44-12,0,24,24); // 框内，旧 -4 出界点按/复用易出问题
-        self.xButton.backgroundColor = CNCNAccent(); // 番茄只给你的动作：移除
+        self.xButton.frame = CGRectMake((f.size.width-48)/2-8,0,24,24); // 照启动器：左上角红色减号
+        self.xButton.backgroundColor = UIColor.systemRedColor;
         self.xButton.layer.cornerRadius = 12;
         self.xButton.layer.borderWidth = 1.5;
         self.xButton.layer.borderColor = CNCNSurface().CGColor;
-        [self.xButton setTitle:@"×" forState:UIControlStateNormal];
+        [self.xButton setTitle:@"−" forState:UIControlStateNormal];
         self.xButton.titleLabel.font = [UIFont boldSystemFontOfSize:13];
-        self.xButton.hidden = YES;
+        self.xButton.hidden = NO; // 减号常显，点按即移除，不用先进编辑
         [self.xButton addTarget:self action:@selector(xTap) forControlEvents:UIControlEventTouchUpInside];
         [self.contentView addSubview:self.xButton];
     }
     return self;
 }
 - (void)xTap { if (self.onRemove) self.onRemove(); }
-- (void)prepareForReuse { [super prepareForReuse]; self.onRemove = nil; self.iconView.image = nil; self.xButton.hidden = YES; }
+- (void)prepareForReuse { [super prepareForReuse]; self.onRemove = nil; self.iconView.image = nil; self.xButton.hidden = NO; }
 @end
 
 
@@ -212,12 +234,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         self.backgroundColor = UIColor.clearColor;
         self.contentView.backgroundColor = UIColor.clearColor;
         self.card = [[UIView alloc] init];
-        self.card.backgroundColor = CNCNSurface();
-        self.card.layer.cornerRadius = 20;
-        self.card.layer.cornerCurve = kCACornerCurveContinuous;
-        self.card.layer.shadowColor = [UIColor blackColor].CGColor;
-        self.card.layer.shadowOpacity = 0.05; self.card.layer.shadowRadius = 10;
-        self.card.layer.shadowOffset = CGSizeMake(0,3);
+        self.card.backgroundColor = UIColor.clearColor; // v2.3 简约：普通列表行，无卡片无阴影
         self.backgroundView = [[UIView alloc] init];
         [self.backgroundView addSubview:self.card];
         self.selectedBackgroundView = [[UIView alloc] init];
@@ -226,11 +243,11 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    self.card.frame = CGRectInset(self.bounds, 16, 4);
-    self.contentView.frame = CGRectInset(self.bounds, 16, 4);
+    self.card.frame = self.bounds;
+    self.contentView.frame = self.bounds;
     if (self.accessoryView) {
         CGRect af = self.accessoryView.frame;
-        af.origin.x = self.bounds.size.width - 16 - af.size.width - 8;
+        af.origin.x = self.bounds.size.width - af.size.width - 12;
         af.origin.y = (self.bounds.size.height - af.size.height) / 2;
         self.accessoryView.frame = af;
     }
@@ -252,12 +269,13 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [super viewDidLoad];
     self.title = @"快捷跳转";
     self.actions = LoadActions();
-    self.tableView.rowHeight = 68;
+    self.tableView.rowHeight = 60;
     self.tableView.backgroundColor = CNCNCanvas();
-    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone; // 无发丝线，雾灰/白分离
-    self.tableView.contentInset = UIEdgeInsetsMake(0,0,120,0); // dock 下留白（DESIGN §5）
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
+    self.tableView.separatorInset = UIEdgeInsetsMake(0,72,0,0);
+    self.tableView.contentInset = UIEdgeInsetsMake(0,0,24,0);
     UINavigationBarAppearance *nav = [[UINavigationBarAppearance alloc] init];
-    [nav configureWithTransparentBackground];
+    [nav configureWithDefaultBackground];
     nav.titleTextAttributes = @{NSFontAttributeName: CNFontCardTitle(), NSForegroundColorAttributeName: CNCNInk()};
     self.navigationController.navigationBar.standardAppearance = nav;
     self.navigationController.navigationBar.scrollEdgeAppearance = nav;
@@ -272,81 +290,40 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 // 头部：渐变卡 + 状态行 + 小组件预览（照启动器：预览在上、列表在下）。
 // v1.9 预览可编辑：长按预览图标进编辑（右上角 X 移除、拖动实时排序），
 // 下方列表点绿色 + 添加到预览；每次增删排序都 SaveActions 实时刷小组件。
-// 头部（Corner Nook，DESIGN.md）：墨色 hero 卡（圆角34）左下咬口嵌白胶囊，
-// 状态行 + 白面预览卡（圆角30，无边框无阴影）。番茄只给直跳点/移除/添加盘点。
 - (void)buildHeader {
+    // v2.3 简约启动器版面（照用户第二图）：去掉渐变 hero 大卡和悬浮 dock。
+    // 上方框 = 小组件预览，只展示已添加的（红色减号移除、长按拖动排序）；
+    // 下方列表绿色 + 添加到上方，只有添加了的才在小组件展示（inWidget 过滤，
+    // 小组件侧 PinStore.load() 只取已添加，顺序即预览序）。
     CGFloat w = UIScreen.mainScreen.bounds.size.width;
     NSInteger cols = 5;
     NSInteger sel = SelectedCount(self.actions);
     NSInteger rows = MAX(1, (NSInteger)ceil(sel / (double)cols));
-    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,176)];
+    CGFloat cardH = rows * 78 + 16;
+    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,16+20+8+cardH+36)];
     hdr.backgroundColor = CNCNCanvas();
-    // v2.2 全新现代风：靛紫→青渐变大卡 + 光晕圆 + 大字，抛弃旧黑 hero/番茄
-    UIView *hero = [[UIView alloc] initWithFrame:CGRectMake(16,8,w-32,132)];
-    hero.layer.cornerRadius = 28; hero.layer.cornerCurve = kCACornerCurveContinuous; hero.clipsToBounds = YES;
-    CAGradientLayer *grad = [CAGradientLayer layer];
-    grad.frame = hero.bounds; grad.startPoint = CGPointMake(0,0); grad.endPoint = CGPointMake(1,1);
-    grad.colors = @[(id)[UIColor colorWithRed:0.36 green:0.24 blue:0.95 alpha:1].CGColor,
-                    (id)[UIColor colorWithRed:0.10 green:0.45 blue:1.0 alpha:1].CGColor,
-                    (id)[UIColor colorWithRed:0.0 green:0.85 blue:0.80 alpha:1].CGColor];
-    [hero.layer addSublayer:grad];
-    for (NSArray *c in @[@[@(w-150),@(-50),@(130),@(0.20)], @[@(w-90),@(70),@(90),@(0.14)], @[@(-30),@(80),@(100),@(0.12)]]) {
-        UIView *orb = [[UIView alloc] initWithFrame:CGRectMake([c[0] floatValue],[c[1] floatValue],[c[2] floatValue],[c[2] floatValue])];
-        orb.backgroundColor = [UIColor colorWithWhite:1 alpha:[c[3] floatValue]];
-        orb.layer.cornerRadius = [c[2] floatValue]/2; [hero addSubview:orb];
-    }
-    [hdr addSubview:hero];
-    UILabel *eyebrow = [[UILabel alloc] initWithFrame:CGRectMake(20,16,w-120,18)];
-    eyebrow.text = @"⚡ iOS 27 DIRECT JUMP"; eyebrow.font = CNRounded(12, UIFontWeightHeavy);
-    eyebrow.textColor = [UIColor colorWithWhite:1 alpha:0.75]; [hero addSubview:eyebrow];
-    UILabel *hl = [[UILabel alloc] initWithFrame:CGRectMake(20,36,240,44)];
-    hl.text = @"快捷跳转"; hl.font = CNRounded(36, UIFontWeightHeavy); hl.textColor = UIColor.whiteColor;
-    [hero addSubview:hl];
-    UILabel *hs = [[UILabel alloc] initWithFrame:CGRectMake(20,86,w-72,36)];
-    hs.numberOfLines = 2; hs.text = @"点按直达，不回主 App\n长按桌面添加「快捷直跳」编辑选应用";
-    hs.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    hs.textColor = [UIColor colorWithWhite:1 alpha:0.85]; [hero addSubview:hs];
-    UILabel *chipL = [[UILabel alloc] initWithFrame:CGRectMake(w-32-58,16,44,22)];
-    chipL.text = @"v2.2"; chipL.font = CNFontChip(); chipL.textAlignment = NSTextAlignmentCenter;
-    chipL.textColor = UIColor.whiteColor; chipL.backgroundColor = [UIColor colorWithWhite:1 alpha:0.22];
-    chipL.layer.cornerRadius = 11; chipL.clipsToBounds = YES; [hero addSubview:chipL];
-    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(20,148,w-40,36)];
-    self.statusLabel.numberOfLines = 2;
-    self.statusLabel.font = CNFontMeta();
-    self.statusLabel.textColor = GroupDefaults() ? CNCNSecondary() : CNCNAccent();
-    self.statusLabel.text = GroupDefaults() ? @"正在查桌面小组件…" : @"⚠ App Group 未生效：小组件图标不会实时同步。v2.2 已把权限签进包内，签名时保留 entitlements 再签";
-    [hdr addSubview:self.statusLabel];
-    CGFloat py = 188;
-    UILabel *pl = [[UILabel alloc] initWithFrame:CGRectMake(20,py,w-120,22)];
-    pl.text = @"小组件预览"; pl.font = CNFontCardTitle(); pl.textColor = CNCNInk();
+    UILabel *pl = [[UILabel alloc] initWithFrame:CGRectMake(16,12,w-32,20)];
+    pl.text = @"小组件预览"; pl.font = [UIFont systemFontOfSize:13];
+    pl.textColor = CNCNSecondary();
     [hdr addSubview:pl];
-    UILabel *ps = [[UILabel alloc] initWithFrame:CGRectMake(20,py+22,w-120,16)];
-    ps.text = @"长按编辑：拖动排序，× 移除"; ps.font = CNFontMeta(); ps.textColor = CNCNSecondary();
-    [hdr addSubview:ps];
-    self.doneButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.doneButton.frame = CGRectMake(w-80,py,64,32);
-    [self.doneButton setTitle:@"完成" forState:UIControlStateNormal];
-    self.doneButton.titleLabel.font = CNFontPillName();
-    self.doneButton.tintColor = CNCNAccent();
-    self.doneButton.hidden = !self.previewEditing;
-    [self.doneButton addTarget:self action:@selector(endPreviewEdit) forControlEvents:UIControlEventTouchUpInside];
-    [hdr addSubview:self.doneButton];
-    UIView *card = CNCard(CGRectMake(16,py+44,w-32,rows*66+16), 24);
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16,40,w-32,cardH)];
+    card.backgroundColor = CNCNSurface();
+    card.layer.cornerRadius = 16; card.layer.cornerCurve = kCACornerCurveContinuous;
     [hdr addSubview:card];
     if (sel == 0) {
         UILabel *empty = [[UILabel alloc] initWithFrame:card.bounds];
-        empty.text = @"还没添加，点下方列表的 + 添加到小组件";
-        empty.font = CNFontBody(); empty.textColor = CNCNSecondary();
+        empty.text = @"还没添加，点下方列表的绿色 + 添加到小组件";
+        empty.font = [UIFont systemFontOfSize:14]; empty.textColor = CNCNSecondary();
         empty.textAlignment = NSTextAlignmentCenter;
         [card addSubview:empty];
         self.previewView = nil;
     } else {
         UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
-        CGFloat cellW = (w-32-24) / cols;
-        layout.itemSize = CGSizeMake(cellW, 66);
+        CGFloat cellW = (w-32-16) / cols;
+        layout.itemSize = CGSizeMake(cellW, 78);
         layout.minimumInteritemSpacing = 0;
         layout.minimumLineSpacing = 0;
-        layout.sectionInset = UIEdgeInsetsMake(8,12,8,12);
+        layout.sectionInset = UIEdgeInsetsMake(8,8,8,8);
         self.previewView = [[UICollectionView alloc] initWithFrame:card.bounds collectionViewLayout:layout];
         self.previewView.backgroundColor = UIColor.clearColor;
         self.previewView.dataSource = self;
@@ -358,48 +335,29 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         [self.previewView addGestureRecognizer:lp];
         [card addSubview:self.previewView];
     }
-    hdr.frame = CGRectMake(0,0,0,py+44+rows*66+16+CNSectionGap);
+    self.doneButton.hidden = YES;
+    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(16,48+cardH,w-32,32)];
+    self.statusLabel.numberOfLines = 2;
+    self.statusLabel.font = [UIFont systemFontOfSize:12];
+    if (GroupDefaults()) {
+        self.statusLabel.textColor = CNCNSecondary();
+        self.statusLabel.text = @"正在查桌面小组件…";
+    } else if (SignedEntitlementHasGroup()) {
+        // 权限在签名里、容器却拿不到：描述文件没这个 App Group
+        self.statusLabel.textColor = UIColor.systemRedColor;
+        self.statusLabel.text = @"⚠ 签名里有 App Group 权限但容器打不开：描述文件里没建 group.com.donk.pinwidget，或签名时改了 bundleId。图标暂不同步，见包内签名说明";
+    } else {
+        self.statusLabel.textColor = UIColor.systemRedColor;
+        self.statusLabel.text = @"⚠ 签名把 App Group 权限清空了，图标不同步。重签时保留 entitlements（包内附 PinWidget.entitlements），不要清空权限";
+    }
+    [hdr addSubview:self.statusLabel];
     self.tableView.tableHeaderView = hdr;
     [self refreshWidgetStatus];
 }
-// 分离悬浮 dock（DESIGN §4）：白玻璃胶囊（预览/动作计数）+ 独立 64pt 墨盘添加钮带番茄点。
-// 唯一带阴影的系统元素（ink 10% / r22 / y10）。液态玻璃：26+ 真玻璃，以下 ultraThin。
 - (void)buildDock {
+    // v2.3 简约版去掉悬浮 dock，保留空实现兼容各处调用
     [self.dock removeFromSuperview];
-    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
-    UIView *dock = [[UIView alloc] initWithFrame:CGRectMake(16,h-104,w-32,CNDockHeight)];
-    dock.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleWidth;
-    UIVisualEffectView *capsule = CNGlass(CGRectMake(0,0,w-32-CNDockHeight-10,CNDockHeight), CNDockHeight/2, NO);
-    capsule.layer.shadowColor = CNCNInk().CGColor;
-    capsule.layer.shadowOpacity = 0.10; capsule.layer.shadowRadius = 22;
-    capsule.layer.shadowOffset = CGSizeMake(0,10);
-    UILabel *dl = [[UILabel alloc] initWithFrame:CGRectMake(20,10,capsule.bounds.size.width-40,20)];
-    dl.text = [NSString stringWithFormat:@"已添加 %ld 个", (long)SelectedCount(self.actions)];
-    dl.font = CNFontPillName(); dl.textColor = CNCNInk();
-    [capsule.contentView addSubview:dl];
-    UILabel *ds = [[UILabel alloc] initWithFrame:CGRectMake(20,32,capsule.bounds.size.width-40,16)];
-    ds.text = @"桌面用「快捷直跳」不闪"; ds.font = CNFontMeta(); ds.textColor = CNCNSecondary();
-    [capsule.contentView addSubview:ds];
-    [dock addSubview:capsule];
-    UIButton *addDisc = [UIButton buttonWithType:UIButtonTypeCustom];
-    addDisc.frame = CGRectMake(w-32-CNDockHeight,0,CNDockHeight,CNDockHeight);
-    addDisc.backgroundColor = CNCNInk();
-    addDisc.layer.cornerRadius = CNDockHeight/2;
-    addDisc.layer.cornerCurve = kCACornerCurveContinuous;
-    addDisc.layer.shadowColor = CNCNInk().CGColor;
-    addDisc.layer.shadowOpacity = 0.10; addDisc.layer.shadowRadius = 22;
-    addDisc.layer.shadowOffset = CGSizeMake(0,10);
-    [addDisc setImage:[UIImage systemImageNamed:@"plus" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightBold]] forState:UIControlStateNormal];
-    addDisc.tintColor = CNCNCanvas();
-    [addDisc addTarget:self action:@selector(add) forControlEvents:UIControlEventTouchUpInside];
-    UIView *tdot = [[UIView alloc] initWithFrame:CGRectMake(CNDockHeight-18,6,14,14)];
-    tdot.backgroundColor = CNCNAccent(); tdot.layer.cornerRadius = 7;
-    tdot.layer.borderWidth = 2; tdot.layer.borderColor = CNCNCanvas().CGColor;
-    tdot.userInteractionEnabled = NO;
-    [addDisc addSubview:tdot];
-    [dock addSubview:addDisc];
-    [self.view addSubview:dock];
-    self.dock = dock;
+    self.dock = nil;
 }
 // 查桌面小组件种类，状态行明示：还回主 App 多半是桌面仍是旧 URL 小组件
 - (void)refreshWidgetStatus {
@@ -416,7 +374,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         else if (old) t = @"⚠ 桌面还是旧 URL 小组件，所以点按先回本 App 再跳。长按桌面删掉它，添加「快捷直跳」再长按编辑选应用";
         else t = @"桌面还没添加小组件：长按桌面 → 添加「快捷直跳」（不闪）";
         ws.statusLabel.text = t;
-        ws.statusLabel.textColor = (old && !direct) ? CNCNAccent() : CNCNSecondary();
+        ws.statusLabel.textColor = (old && !direct) ? UIColor.systemRedColor : CNCNSecondary();
     };
     // 签后自检：appex/元数据被签名工具丢弃时当场明示（直跳编辑页崩的常见因）
     NSString *appex = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns/PinWidgetExtension.appex"];
@@ -424,7 +382,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     BOOL metaOK = [[NSFileManager defaultManager] fileExistsAtPath:[appex stringByAppendingPathComponent:@"Metadata.appintents/extract.actionsdata"]];
     if (!appexOK || !metaOK) {
         self.statusLabel.text = @"⚠ 签名把小组件扩展或其元数据弄丢了：换签名工具重签，保留 PlugIns 里的扩展";
-        self.statusLabel.textColor = CNCNAccent();
+        self.statusLabel.textColor = UIColor.systemRedColor;
         return;
     }
     [reloader performSelector:@selector(currentKinds:) withObject:cb];
@@ -436,7 +394,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 - (void)endPreviewEdit {
     self.previewEditing = NO;
     self.doneButton.hidden = YES;
-    for (PreviewCell *c in self.previewView.visibleCells) c.xButton.hidden = YES;
+    for (PreviewCell *c in self.previewView.visibleCells) c.xButton.hidden = NO;
 }
 // v2.0 长按闪退修复：v1.9 在 Began 里先 reloadData 再同帧 beginInteractiveMovement，
 // reload 把 cell 全部作废、layout 还没重建就开始交互拖动，iOS 27 直接 trap。
@@ -450,7 +408,6 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
             if (!ip || ip.item >= SelectedCount(self.actions)) return;
             self.previewEditing = YES;
             self.doneButton.hidden = NO;
-            for (PreviewCell *c in self.previewView.visibleCells) c.xButton.hidden = NO;
             [self.previewView layoutIfNeeded];
             self.previewMoving = [self.previewView beginInteractiveMovementForItemAtIndexPath:ip];
             break;
@@ -477,9 +434,9 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     PreviewCell *c = [cv dequeueReusableCellWithReuseIdentifier:@"p" forIndexPath:ip];
     if (ip.item >= (NSInteger)self.actions.count) return c; // 防 reload 竞态越界
     NSDictionary *a = self.actions[ip.item]; // 已添加排在前面，预览序=数组序
-    c.iconView.image = PinIconImage(a, 44);
+    c.iconView.image = PinIconImage(a, 48);
     c.nameLabel.text = a[@"name"];
-    c.xButton.hidden = !self.previewEditing;
+    c.xButton.hidden = NO;
     __weak typeof(self) ws = self;
     NSInteger idx = ip.item;
     c.onRemove = ^{ [ws removeFromWidgetAtIndex:idx]; };
@@ -524,17 +481,17 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     return s == 0 ? (NSInteger)self.actions.count : 1;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
-    return s == 0 ? @"全部动作（点 + 添加到上方小组件，点行测试跳转，ⓘ 编辑）" : nil;
+    return s == 0 ? @"全部动作" : nil;
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效，小组件只能显示默认动作。v2.2 已把 group.com.donk.pinwidget 签进 App 与小组件，签名工具须保留 entitlements（不要清空权限）再签。\n";
-    return [warn stringByAppendingString:@"不闪直跳（iOS 27）：删掉桌面旧的「快捷跳转」小组件，添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。旧「快捷跳转」走 URL 转跳，会闪一下，只适合自定义深链和自定义图标；点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.2"];
+    NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效，小组件只能显示默认动作、自定义图标不同步。包内附 PinWidget.entitlements 与签名说明：证书后台建 App Group group.com.donk.pinwidget 并勾进描述文件，签名保留 entitlements、不改 bundleId。\n";
+    return [warn stringByAppendingString:@"不闪直跳（iOS 27）：删掉桌面旧的「快捷跳转」小组件，添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。旧「快捷跳转」走 URL 转跳，会闪一下，只适合自定义深链和自定义图标；点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.3"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
-    c.textLabel.font = CNFontPillName(); c.textLabel.textColor = CNCNInk();
-    c.detailTextLabel.font = CNFontMeta(); c.detailTextLabel.textColor = CNCNSecondary();
+    c.textLabel.font = [UIFont systemFontOfSize:17]; c.textLabel.textColor = CNCNInk();
+    c.detailTextLabel.font = [UIFont systemFontOfSize:12]; c.detailTextLabel.textColor = CNCNSecondary();
     c.indentationWidth = 12; c.indentationLevel = 1;
     if (ip.section == 1) {
         c.textLabel.text = @"添加动作"; c.detailTextLabel.text = nil; c.imageView.image = [UIImage systemImageNamed:@"plus.circle.fill"];
@@ -544,14 +501,14 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     NSDictionary *a = self.actions[ip.row];
     c.textLabel.text = a[@"name"];
     c.detailTextLabel.text = a[@"url"];
-    c.imageView.image = PinIconImage(a, 36);
+    c.imageView.image = PinIconImage(a, 40);
     // 右侧：+ 添加到小组件（已添加显示 ✓）+ ⓘ 编辑
     UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0,0,76,36)];
     UIButton *addB = [UIButton buttonWithType:UIButtonTypeSystem];
     addB.frame = CGRectMake(0,3,36,30);
     BOOL inW = [a[@"inWidget"] boolValue];
     [addB setImage:[UIImage systemImageNamed:inW ? @"checkmark.circle.fill" : @"plus.circle.fill"] forState:UIControlStateNormal];
-    addB.tintColor = inW ? CNCNTertiary() : CNCNAccent();
+    addB.tintColor = inW ? CNCNTertiary() : UIColor.systemGreenColor; // 照启动器：绿色 + 添加
     addB.tag = ip.row;
     [addB addTarget:self action:@selector(addToWidget:) forControlEvents:UIControlEventTouchUpInside];
     [acc addSubview:addB];
@@ -638,7 +595,7 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 - (void)buildUI {
     if (self.uiBuilt || !self.window) return;
     self.uiBuilt = YES;
-    ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStylePlain];
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
 }
 // v1.8：不再盖遮罩。v1.5-v1.7 退后台盖浅色遮罩+冷启动空白根视图，

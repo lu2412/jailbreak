@@ -1,0 +1,27 @@
+快捷跳转签名说明（App Group 图标同步）
+
+为什么图标没同步：
+小组件和主 App 靠 App Group（group.com.donk.pinwidget）共享数据。
+包里已经把这个权限签进主 App 和小组件了，但自己证书重签时，
+签名工具经常把 entitlements 清空，或者描述文件（provisioning profile）
+里根本没有这个 App Group，权限就被系统去掉，小组件只能显示默认动作。
+软件内状态行会分清是哪种：
+- 「签名把 App Group 权限清空了」= 签名工具清了权限，按下面第 2 步重签。
+- 「签名里有权限但容器打不开」= 描述文件没这个 group，按第 1 步补。
+
+怎么签才生效：
+1. 证书后台（Apple Developer）建 App Group：group.com.donk.pinwidget；
+   两个 App ID（com.donk.pinwidget 和 com.donk.pinwidget.widget）
+   都打开 App Groups 能力并勾上这个 group，重新生成描述文件。
+   用免费个人证书时在签名工具里给两个 bundleId 都开启 App Groups。
+2. 签名工具里：保留 entitlements / 不要清空权限；如果工具支持
+   「自定义 entitlements」，主 App 导入包内的 PinWidget.entitlements，
+   小组件扩展导入 PinWidgetExtension.entitlements（都在 .app 里）。
+3. 不要改 bundleId（改了描述文件和 group 对不上）；不要去掉
+   PlugIns 里的小组件扩展。
+4. 签完装好打开软件，状态行不再报红，改图标/排序小组件立刻同步。
+
+实在签不出 App Group 时的替代：
+- 用「快捷直跳」小组件：长按编辑选应用，系统直跳，不依赖 App Group，
+  只是图标/排序不能跟主 App 自定义同步（系统限制）。
+- 「快捷跳转」URL 小组件在无 App Group 时只显示默认动作。

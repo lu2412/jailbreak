@@ -1,4 +1,4 @@
-# 快捷跳转 v2.2
+# 快捷跳转 v2.3
 
 照 Pin 样式的小组件 URL 跳转：主 App 编辑动作（名称/URL Scheme/图标/颜色），桌面小组件图标网格点按跳转。
 
@@ -7,7 +7,7 @@
 - 默认动作：微信/支付宝/扫一扫/淘宝/抖音/小红书/设置/相机
 - 小组件小 4 个（2 列）、中 10 个（5 列）、大 20 个（5 列），图标 38pt
 - 「快捷跳转」小组件点按走 Link 转跳 pinwidget://（自定义 scheme 深链，闪浅色页一下）；v1.6 新增 iOS 27「快捷直跳」小组件：RunSystemShortcutIntent 系统直跳不闪，长按编辑小组件亲自选 App/快捷指令（系统限制，主 App 列表不能自动同步、图标显示名称）；v1.7 修 iOS 27 SDK 强制 UIScene 生命周期（v1.6 启动闪退）
-- 软件内显示版本 2.2
+- 软件内显示版本 2.3
 - 构建：GitHub Actions xcode-27 runner（iOS 27 SDK）跑 build-mac.sh，含 App Intents 元数据生成
 
 - v1.8：后台快照改显示列表（去遮罩/空白根视图）；自定义图标改 36pt 圆角小图标+小组件预览网格（照启动器样式）；直跳小组件排第一并标注推荐，旧 URL 小组件标注会闪
@@ -16,3 +16,4 @@
 - v2.0 追加：小组件展示顺序按 App 内排序（URL 小组件本就保序；直跳小组件按同名动作在 App 里的位置重排展示，未同名排后保原序），直跳图标参考 App 内同名动作的自定义图标/符号色（无同名用轮换底色+名称字）；跳转仍系统直跳。需 App Group 生效且 App 内动作名与所选 App 名一致才对得上
 - v2.1：干净液态 UI 重做（去过大黑 hero，紧凑玻璃头卡+蓝色强调；列表行卡改 PinCell layoutSubviews 按最终 bounds 算 frame，修 v2.0 白卡只剩右侧错位）；App Group 修复：新增 widget/PinWidgetExtension.entitlements，build-mac.sh ad-hoc 签名把 group.com.donk.pinwidget 签进 App+appex 并回读校验
 - v2.2：全新现代化大胆设计（靛紫→蓝→青渐变大卡+光晕圆+大字标题，紫色强调，抛弃黑 hero/番茄）；含 v2.1 行卡错位修复与 App Group entitlements 签进包
+- v2.3：简约启动器版面（照启动器图）：去掉渐变 hero 大卡与悬浮 dock，白底普通列表；上方框=小组件预览只展示已添加（左上角红色减号常显移除、长按拖动排序），下方列表绿色 + 添加到上方、已添加灰 ✓，只有添加的才在小组件展示。App Group 图标没同步定责：权限已签进包，但重签时签名工具清空 entitlements 或描述文件里没建 group.com.donk.pinwidget，系统就把权限去掉；v2.3 状态行用 SecTask 读签名内 entitlements 分清两种丢法并明示，entitlements 两份文件+签名说明.txt 随包放进 .app，签名工具选自定义 entitlements 导入、证书后台建 group 并勾进两个 App ID 的描述文件、不改 bundleId 即可生效；签不出时替代用「快捷直跳」小组件（不依赖 App Group）

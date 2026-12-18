@@ -86,6 +86,12 @@ cp src/Info.plist Payload/PinWidget.app/Info.plist
 xcrun actool src/Assets.xcassets --compile Payload/PinWidget.app --platform iphoneos --minimum-deployment-target 14.0 --output-partial-info-plist /tmp/pinwidget-asset-info.plist
 python3 tools/make_icon.py Payload/PinWidget.app
 cp widget/Info.plist Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Info.plist
+# v2.3 entitlements 随包：签名工具若不读包内已签权限，用户可从 .app 里取出
+# 这两份文件，在签名工具里选「自定义 entitlements」导入（主 App 用
+# PinWidget.entitlements，小组件用 PinWidgetExtension.entitlements）。
+cp PinWidget.entitlements Payload/PinWidget.app/PinWidget.entitlements
+cp widget/PinWidgetExtension.entitlements Payload/PinWidget.app/PinWidgetExtension.entitlements
+cp 签名说明.txt Payload/PinWidget.app/签名说明.txt
 printf 'APPL????' > Payload/PinWidget.app/PkgInfo
 chmod +x Payload/PinWidget.app/PinWidget Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension
 # v2.1 App Group：旧构建从没把 entitlements 签进包，IPA 里根本没有权限，
