@@ -19,7 +19,7 @@ xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -parse-as-li
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
   src/Shared.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension \
-  -weak_framework AppIntents -framework WidgetKit -framework SwiftUI
+  -Xlinker -weak_framework -Xlinker AppIntents -framework WidgetKit -framework SwiftUI
 
 # v3.3 老式 Today 小组件（PIN 同款）：负一屏活视图，点按 extensionContext
 # 直接 openURL 跳别的 App 不回主 App；iOS 18+ 系统已移除老式 Today，
