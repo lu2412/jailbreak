@@ -184,7 +184,7 @@ struct DirectWidgetView: View {
         let items: [SystemShortcut] = Array(entry.configuration.shortcuts.prefix(limit))
         let rows: [[(offset: Int, element: SystemShortcut)]] =
             stride(from: 0, to: items.count, by: cols).map {
-                Array(items.enumerated())[$0..<min($0 + cols, items.count)]
+                Array(Array(items.enumerated())[$0..<min($0 + cols, items.count)])
             }
         let content = Group {
             if items.isEmpty {
