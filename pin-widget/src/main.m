@@ -51,8 +51,8 @@ static void SaveActions(NSArray *list) {
     // v1.9：WidgetCenter 是 Swift-only，ObjC 运行时调不到（旧写法从没生效，
     // 图标靠 15 分钟 timeline 兜底才变）。改调编入主 App 的 Swift helper
     // PinWidgetReloader.reloadAll，保存后小组件实时刷新。
-    // App Group 未生效时 widget 读不到这份数据（界面不再红字提醒，
-    // 直跳小组件不依赖 App Group，见页脚）。
+    // App Group 未生效时 widget 读不到这份数据、显示默认动作
+    // （界面不红字提醒，v2.5 用户令）。
     Class reloader = NSClassFromString(@"PinWidgetReloader");
     if ([reloader respondsToSelector:@selector(reloadAll)])
         [reloader performSelector:@selector(reloadAll)];
@@ -216,10 +216,12 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [self buildHeader];
     [self buildDock];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)];
+    self.navigationItem.leftBarButtonItem = self.editButtonItem; // 拖动排序=小组件顺序
 }
 
-// 头部只剩状态行。v2.8 按用户令删小组件预览区：直跳的选择/顺序在
-// 小组件长按编辑里定，主 App 列表只作名称/图标参考，预览框没意义了。
+// 头部只剩状态行（v2.8 按用户令删预览区，不恢复）。
+// v3.2 恢复 URL 小组件：下方列表绿色 + 添加到小组件、绿色 ✓ 点按
+// 移除（v2.6 添加路），只有添加的才在小组件展示。
 - (void)buildHeader {
     CGFloat w = UIScreen.mainScreen.bounds.size.width;
     UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,52)];
@@ -228,7 +230,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     self.statusLabel.numberOfLines = 2;
     self.statusLabel.font = [UIFont systemFontOfSize:12];
     self.statusLabel.textColor = CNCNSecondary();
-    self.statusLabel.text = @"只留系统直跳：桌面或负一屏添加「快捷直跳」，长按编辑选应用并排序，点按不回本 App，不用同步";
+    self.statusLabel.text = @"桌面或负一屏添加「快捷跳转」小组件，五列图标点按跳转；下方绿色 + 添加、绿色 ✓ 移除";
     [hdr addSubview:self.statusLabel];
     self.tableView.tableHeaderView = hdr;
     [self refreshWidgetStatus];
@@ -238,28 +240,27 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [self.dock removeFromSuperview];
     self.dock = nil;
 }
-// 查桌面小组件种类，状态行明示：还回主 App 多半是桌面仍是旧 URL 小组件
+// 查桌面小组件种类，状态行明示：v3.2 只剩 URL 小组件 kind PinWidget；
+// 还留着直跳旧位（PinWidgetDirectV31/PinWidgetDirect）已失效，提示删掉重加
 - (void)refreshWidgetStatus {
     Class reloader = NSClassFromString(@"PinWidgetReloader");
     if (![reloader respondsToSelector:@selector(currentKinds:)]) return;
     __weak typeof(self) ws = self;
     void (^cb)(NSArray *) = ^(NSArray *kinds) {
-        BOOL direct = [kinds containsObject:@"PinWidgetDirect"];
-        BOOL old = [kinds containsObject:@"PinWidget"];
+        BOOL url = [kinds containsObject:@"PinWidget"];
+        BOOL direct = [kinds containsObject:@"PinWidgetDirectV31"] || [kinds containsObject:@"PinWidgetDirect"];
         NSString *t;
-        if (direct && old) t = @"✓ 直跳已添加；旧位小组件也已改直跳，长按它编辑选应用即可";
-        else if (direct) t = @"✓ 桌面是「快捷直跳」，点按直接打开不回本 App";
-        else if (old) t = @"旧位小组件已改直跳：长按它→编辑小组件→选应用";
-        else t = @"还没添加小组件：长按桌面或负一屏 → 添加「快捷直跳」（不闪）";
+        if (url && direct) t = @"✓ 「快捷跳转」已添加；直跳旧位已失效，长按删掉它";
+        else if (url) t = @"✓ 小组件已添加，下方绿色 + 添加动作、绿色 ✓ 移除，左上「编辑」拖动排序";
+        else if (direct) t = @"直跳旧位已失效：长按删掉，重新添加「快捷跳转」";
+        else t = @"还没添加小组件：长按桌面或负一屏 → 添加「快捷跳转」";
         ws.statusLabel.text = t;
         ws.statusLabel.textColor = CNCNSecondary();
     };
-    // 签后自检：appex/元数据被签名工具丢弃时当场明示（直跳编辑页崩的常见因）
+    // 签后自检：appex 被签名工具丢弃时当场明示
     NSString *appex = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns/PinWidgetExtension.appex"];
-    BOOL appexOK = [[NSFileManager defaultManager] fileExistsAtPath:appex];
-    BOOL metaOK = [[NSFileManager defaultManager] fileExistsAtPath:[appex stringByAppendingPathComponent:@"Metadata.appintents/extract.actionsdata"]];
-    if (!appexOK || !metaOK) {
-        self.statusLabel.text = @"小组件扩展或其元数据被签名弄丢了：换签名工具重签，保留 PlugIns 里的扩展";
+    if (![[NSFileManager defaultManager] fileExistsAtPath:appex]) {
+        self.statusLabel.text = @"小组件扩展被签名弄丢了：换签名工具重签，保留 PlugIns 里的扩展";
         self.statusLabel.textColor = CNCNSecondary();
         return;
     }
@@ -274,11 +275,11 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     return s == 0 ? (NSInteger)self.actions.count : 1;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
-    return s == 0 ? @"全部动作（名称/图标供直跳小组件认图标参考）" : nil;
+    return s == 0 ? @"全部动作（绿色 + 添加到小组件，绿色 ✓ 点按移除）" : nil;
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.1 修小组件无内容：深学官方示例与 GitHub 实证，数组参数无实证改逐格单选槽位，扩展部署升 iOS 27，意图只放扩展。装后删旧小组件，重新添加「快捷直跳」再长按编辑逐格选。版本 3.1";
+    return @"v3.2 恢复最开始那样：直跳四版选了应用始终无内容，整段删除，回到 URL 小组件五列网格（主 App 添加/排序、App Group 同步、点按转跳）。桌面/负一屏旧位原地变回网格，直跳旧位删掉重加「快捷跳转」。版本 3.2";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -294,10 +295,18 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     c.textLabel.text = a[@"name"];
     c.detailTextLabel.text = a[@"url"];
     c.imageView.image = PinIconImage(a, 40);
-    // 右侧只留 ⓘ 编辑（v2.8 预览区删了，加号/对勾添加路一并去掉）
-    UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0,0,36,36)];
+    // 右侧绿色 +/✓ 添加移除（v2.6 路）+ ⓘ 编辑
+    UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0,0,72,36)];
+    BOOL inW = [a[@"inWidget"] boolValue];
+    UIButton *togB = [UIButton buttonWithType:UIButtonTypeSystem];
+    togB.frame = CGRectMake(0,3,36,30);
+    [togB setImage:[UIImage systemImageNamed:inW ? @"checkmark.circle.fill" : @"plus.circle.fill"] forState:UIControlStateNormal];
+    togB.tintColor = [UIColor systemGreenColor];
+    togB.tag = ip.row;
+    [togB addTarget:self action:@selector(toggleTap:) forControlEvents:UIControlEventTouchUpInside];
+    [acc addSubview:togB];
     UIButton *infoB = [UIButton buttonWithType:UIButtonTypeSystem];
-    infoB.frame = CGRectMake(0,3,36,30);
+    infoB.frame = CGRectMake(36,3,36,30);
     [infoB setImage:[UIImage systemImageNamed:@"info.circle"] forState:UIControlStateNormal];
     infoB.tintColor = CNCNSecondary();
     infoB.tag = ip.row;
@@ -308,6 +317,12 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     return c;
 }
 - (void)infoTap:(UIButton *)b { [self editIndex:b.tag]; }
+- (void)toggleTap:(UIButton *)b {
+    NSMutableDictionary *a = self.actions[b.tag];
+    a[@"inWidget"] = @(![a[@"inWidget"] boolValue]);
+    SaveActions(self.actions);
+    [self.tableView reloadData];
+}
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [t deselectRowAtIndexPath:ip animated:YES];
     if (ip.section == 1) { [self add]; return; }
@@ -321,7 +336,14 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     }];
 }
 - (BOOL)tableView:(UITableView *)t canEditRowAtIndexPath:(NSIndexPath *)ip { return ip.section == 0; }
-- (BOOL)tableView:(UITableView *)t canMoveRowAtIndexPath:(NSIndexPath *)ip { return NO; }
+- (BOOL)tableView:(UITableView *)t canMoveRowAtIndexPath:(NSIndexPath *)ip { return ip.section == 0; }
+- (void)tableView:(UITableView *)t moveRowAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
+    if (from.section != 0 || to.section != 0) return;
+    id a = self.actions[from.row];
+    [self.actions removeObjectAtIndex:from.row];
+    [self.actions insertObject:a atIndex:to.row];
+    SaveActions(self.actions);
+}
 - (void)tableView:(UITableView *)t commitEditingStyle:(UITableViewCellEditingStyle)s forRowAtIndexPath:(NSIndexPath *)ip {
     if (s == UITableViewCellEditingStyleDelete) {
         [self.actions removeObjectAtIndex:ip.row]; SaveActions(self.actions);
@@ -384,7 +406,7 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 }
 // v1.8：不再盖遮罩。v1.5-v1.7 退后台盖浅色遮罩+冷启动空白根视图，
 // 后台快照全是白空页（用户图1）。快照就该是列表界面：UI 常建、退后台不盖，
-// 转跳闪的那一下露列表（旧小组件才走这条；直跳小组件不进主 App）。
+// 转跳闪的那一下露列表（URL 小组件点按走这条）。
 - (void)showCover { [self buildUI]; }
 - (void)hideCover {
     [self.coverView removeFromSuperview];

@@ -1,4 +1,4 @@
-# 快捷跳转 v3.1
+# 快捷跳转 v3.2
 
 照 Pin 样式的小组件 URL 跳转：主 App 编辑动作（名称/URL Scheme/图标/颜色），桌面小组件图标网格点按跳转。
 
@@ -7,8 +7,8 @@
 - 默认动作：微信/支付宝/扫一扫/淘宝/抖音/小红书/设置/相机
 - 小组件小 4 个（2 列）、中 10 个（5 列）、大 20 个（5 列），图标 38pt
 - 「快捷跳转」小组件点按走 Link 转跳 pinwidget://（自定义 scheme 深链，闪浅色页一下）；v1.6 新增 iOS 27「快捷直跳」小组件：RunSystemShortcutIntent 系统直跳不闪，长按编辑小组件亲自选 App/快捷指令（系统限制，主 App 列表不能自动同步、图标显示名称）；v1.7 修 iOS 27 SDK 强制 UIScene 生命周期（v1.6 启动闪退）
-- 软件内显示版本 3.1
-- 构建：GitHub Actions xcode-27 runner（iOS 27 SDK）跑 build-mac.sh，含 App Intents 元数据生成
+- 软件内显示版本 3.2
+- 构建：GitHub Actions xcode-27 runner 跑 build-mac.sh（无 App Intents，不再生成元数据）
 
 - v1.8：后台快照改显示列表（去遮罩/空白根视图）；自定义图标改 36pt 圆角小图标+小组件预览网格（照启动器样式）；直跳小组件排第一并标注推荐，旧 URL 小组件标注会闪
 - v1.9：修小组件实时刷新（WidgetCenter 是 Swift-only，旧 ObjC 运行时调用从没生效，改 Swift helper 编入主 App，保存即 reloadAllTimelines；App Group 未生效时状态行红字明示）；主 App 状态行查桌面实际小组件种类（旧 URL 会回主 App/直跳不闪一眼分清）；预览可编辑：下方列表点 + 添加到上方预览、长按预览拖动实时排序、编辑状态右上角 × 移除（inWidget 字段，旧数据兼容）
@@ -30,3 +30,5 @@
 - v3.0：修小组件不显示图标（白底小粉块+灰条=空状态）——v2.8 数组、v2.9 固定槽位编辑页都能选但视图一直空，共同点是配置意图只编进扩展、Metadata.appintents 只放扩展一份，系统解析不到选择（flowflow 实证缺主 App 份静默拒绝；Xcode 里意图文件是双 target 成员）。改 src/DirectIntent.swift 双编进主 App+扩展、元数据两边各一份；参数回 Scripting 数组路线 `[SystemShortcut]?` 可编辑列表（加/删/排序）；格子图标兜底（同名目录符号/首字/闪电+应用N），44pt 图标+11pt 名称固定尺寸。旧槽位选择作废，长按编辑重新添加
 
 - v3.1：深学定责——官方/GitHub 实证全是单个可选 SystemShortcut?，数组无实证；改 20 逐格槽位、扩展部署目标升 27、意图与元数据只放扩展（撤 v3.0 双编）、新 kind PinWidgetDirectV31 清旧配置、旧位独立意图、promptsForUserConfiguration。装后须删旧小组件重新添加再逐格选
+
+- v3.2：恢复最开始那样——直跳（RunSystemShortcutIntent）v2.7-v3.1 四版选了应用小组件始终无内容，用户令整段删除，回到 URL 小组件五列网格（v1/v2.6 路线）：StaticConfiguration kind 回最初的 "PinWidget"（桌面/负一屏已放旧位原地变回网格，v3.1 直跳旧位 PinWidgetDirectV31 删掉重加）、PinStore.load 读 App Group 已添加动作、Link 跳 pinwidget://open?u= 主 App 转跳（闪一下浅色页）、小 4（2 列）/中 10/大 20（5 列）、扩展部署目标回 14。主 App 恢复绿色 + 添加/绿色 ✓ 移除（v2.6 添加路，预览区按 v2.8 令不恢复）、左上「编辑」拖动排序=小组件顺序；src/DirectIntent.swift 与内置图标目录删除
