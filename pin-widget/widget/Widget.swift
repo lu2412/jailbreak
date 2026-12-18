@@ -1,6 +1,8 @@
 import WidgetKit
 import SwiftUI
+#if canImport(AppIntents)
 import AppIntents
+#endif
 
 // v3.2 恢复最开始那样（v1/v2.6 路线）：URL 小组件五列图标网格，
 // 直跳（RunSystemShortcutIntent）整段删除——v2.7-v3.1 直跳四版
@@ -121,12 +123,16 @@ struct PinWidgetView: View {
         a.url.hasPrefix("https://") || a.url.hasPrefix("http://")
     }
     @ViewBuilder private func cell(_ a: PinAction) -> some View {
+        #if canImport(AppIntents)
         if isWeb(a), #available(iOS 18.0, *), let u = URL(string: a.url) {
             Button(intent: OpenURLIntent(u)) { PinCellView(action: a) }
                 .buttonStyle(.plain)
         } else {
             Link(destination: jumpURL(a)) { PinCellView(action: a) }
         }
+        #else
+        Link(destination: jumpURL(a)) { PinCellView(action: a) }
+        #endif
     }
     private func jumpURL(_ a: PinAction) -> URL {
         var c = URLComponents()

@@ -18,7 +18,8 @@ xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -parse-as-li
 # 不再生成 Metadata.appintents（直跳整段删除）
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
-  src/Shared.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension
+  src/Shared.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension \
+  -weak_framework AppIntents -framework WidgetKit -framework SwiftUI
 
 # v3.3 老式 Today 小组件（PIN 同款）：负一屏活视图，点按 extensionContext
 # 直接 openURL 跳别的 App 不回主 App；iOS 18+ 系统已移除老式 Today，
@@ -31,6 +32,9 @@ xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc 
   -Xlinker -e -Xlinker _NSExtensionMain
 cp today/Info.plist Payload/PinWidget.app/PlugIns/PinTodayExtension.appex/Info.plist
 
+# v3.9 修 v3.8 AppIntent unresolved：显式 -framework AppIntents 链接、
+# SPM linkerSettings 声明框架、IPHONEOS_DEPLOYMENT_TARGET=27.0 写死、
+# processor 带 --bundle-identifier。
 # v3.8 iOS 27 直跳单独 appex（部署目标 27，与 URL 网格 appex 的 14 分开）：
 # 官方原形单个非可选 SystemShortcut 参数，entry.configuration 直透传。
 # 元数据生成照 v1.6-v3.1 实证的 flowflow 配方：手写 swiftc
@@ -43,7 +47,8 @@ cp today/Info.plist Payload/PinWidget.app/PlugIns/PinTodayExtension.appex/Info.p
 DIRECT_APPEX=Payload/PinWidget.app/PlugIns/PinDirectExtension.appex
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios27.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinDirectExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
-  direct/DirectWidget.swift -o $DIRECT_APPEX/PinDirectExtension
+  direct/DirectWidget.swift -o $DIRECT_APPEX/PinDirectExtension \
+  -framework AppIntents -framework WidgetKit -framework SwiftUI
 cp direct/Info.plist $DIRECT_APPEX/Info.plist
 CONST_DIR=$(mktemp -d /tmp/pindirect-const.XXXXXX)
 mkdir -p "$CONST_DIR/pkg/Sources/PinDirectExtension"
@@ -55,7 +60,8 @@ let package = Package(
     name: "PinDirectExtension",
     platforms: [.iOS("27.0")],
     products: [.library(name: "PinDirectExtension", targets: ["PinDirectExtension"])],
-    targets: [.target(name: "PinDirectExtension", path: "Sources/PinDirectExtension")]
+    targets: [.target(name: "PinDirectExtension", path: "Sources/PinDirectExtension",
+        linkerSettings: [.linkedFramework("AppIntents"), .linkedFramework("WidgetKit"), .linkedFramework("SwiftUI")])]
 )
 EOF
 (cd "$CONST_DIR/pkg" && xcodebuild -quiet \
@@ -64,6 +70,8 @@ EOF
   -destination generic/platform=iOS \
   -derivedDataPath "$CONST_DIR/derived" \
   CODE_SIGNING_ALLOWED=NO \
+  IPHONEOS_DEPLOYMENT_TARGET=27.0 \
+  SWIFT_VERSION=5.0 \
   build)
 find "$CONST_DIR/derived/Build/Intermediates.noindex" -name '*.swiftconstvalues' \
   -path '*PinDirectExtension*' > "$CONST_DIR/constvals.txt"
@@ -78,6 +86,7 @@ OUT=$(xcrun appintentsmetadataprocessor \
   --output "$DIRECT_APPEX" \
   --toolchain-dir "$TOOLCHAIN_DIR" \
   --module-name PinDirectExtension \
+  --bundle-identifier com.donk.pinwidget.direct \
   --sdk-root "$SDK" \
   --xcode-version "$XCODE_BUILD" \
   --platform-family iOS \

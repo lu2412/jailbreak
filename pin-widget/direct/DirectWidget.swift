@@ -1,7 +1,11 @@
-import WidgetKit
-import SwiftUI
 import AppIntents
+import SwiftUI
+import WidgetKit
 
+// v3.9 修 v3.8 编译失败 AppIntent unresolved：import 顺序 AppIntents 居首、
+// 全部类型显式 @available(iOS 27.0, *)、配置意图显式 AppIntent+WidgetConfigurationIntent
+// 双 conformance（不靠协议继承推断）；build-mac.sh 显式 -framework AppIntents
+// 链接、SPM 包 linkerSettings 声明三框架、部署目标 27 写死。
 // v3.8 再攻 iOS 27 直跳（用户令「想想办法」）：桌面直达淘宝不经主 App。
 // 前四版（v2.7-v3.1）失败形态全与官方示例不同：数组参数、20 个可选槽位、
 // 把 SystemShortcut 抽进自有 entry 数组、与 URL 小组件同 appex 部署 14。
@@ -15,7 +19,8 @@ import AppIntents
 // 元数据由 build-mac.sh 用 appintentsmetadataprocessor 生成进本 appex
 // （带 --bundle-identifier 与部署目标 27），构建时校验提取到 shortcut 参数。
 
-struct DirectWidgetConfigurationIntent: WidgetConfigurationIntent {
+@available(iOS 27.0, *)
+struct DirectWidgetConfigurationIntent: AppIntent, WidgetConfigurationIntent {
     static var title: LocalizedStringResource { "快捷直跳" }
     static var description: IntentDescription { "点按直达所选应用，不回主 App" }
 
@@ -23,11 +28,13 @@ struct DirectWidgetConfigurationIntent: WidgetConfigurationIntent {
     var shortcut: SystemShortcut
 }
 
+@available(iOS 27.0, *)
 struct DirectEntry: TimelineEntry {
     let date: Date
     let configuration: DirectWidgetConfigurationIntent
 }
 
+@available(iOS 27.0, *)
 struct DirectProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> DirectEntry {
         DirectEntry(date: Date(), configuration: DirectWidgetConfigurationIntent())
@@ -43,6 +50,7 @@ struct DirectProvider: AppIntentTimelineProvider {
     }
 }
 
+@available(iOS 27.0, *)
 struct DirectWidgetView: View {
     let entry: DirectEntry
 
@@ -64,6 +72,7 @@ struct DirectWidgetView: View {
     }
 }
 
+@available(iOS 27.0, *)
 struct DirectWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
@@ -80,6 +89,7 @@ struct DirectWidget: Widget {
     }
 }
 
+@available(iOS 27.0, *)
 @main
 struct PinDirectBundle: WidgetBundle {
     var body: some Widget {
