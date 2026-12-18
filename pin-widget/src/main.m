@@ -2,7 +2,6 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
-#import <dlfcn.h>
 #import "DesignTokens.h" // Corner Nook 统一 Token（DESIGN.md）
 
 static NSString *const kGroup = @"group.com.donk.pinwidget";
@@ -23,27 +22,6 @@ static NSArray *PinDefaults(void) {
 static NSUserDefaults *GroupDefaults(void) {
     if (![[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:kGroup]) return nil;
     return [[NSUserDefaults alloc] initWithSuiteName:kGroup];
-}
-// v2.3 诊断：读自己签名里的 entitlements，分清两种丢法——
-// ① entitlement 里根本没有 group = 签名工具把权限清空了（重签时保留 entitlements）；
-// ② 有 group 但容器拿不到 = 描述文件里没这个 App Group（证书后台没建/没勾，
-//    或签名工具改了 bundleId 后 profile 对不上）。SecTask 是 Security 框架私有符号，动态取。
-static BOOL SignedEntitlementHasGroup(void) {
-    void *h = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_NOW);
-    if (!h) return NO;
-    typedef void *(*CreateFn)(void *);
-    typedef void *(*CopyFn)(void *, CFStringRef, void **);
-    CreateFn create = (CreateFn)dlsym(h, "SecTaskCreateFromSelf");
-    CopyFn copy = (CopyFn)dlsym(h, "SecTaskCopyValueForEntitlement");
-    if (!create || !copy) return NO;
-    void *task = create(NULL);
-    if (!task) return NO;
-    CFTypeRef v = (CFTypeRef)copy(task, CFSTR("com.apple.security.application-groups"), NULL);
-    BOOL ok = v && CFGetTypeID(v) == CFArrayGetTypeID() &&
-              [(__bridge NSArray *)v containsObject:kGroup];
-    if (v) CFRelease(v);
-    CFRelease(task);
-    return ok;
 }
 static NSMutableArray *LoadActions(void) {
     NSData *d = [GroupDefaults() dataForKey:kKey] ?: [[NSUserDefaults standardUserDefaults] dataForKey:kKey];
@@ -78,8 +56,8 @@ static void SaveActions(NSArray *list) {
     // v1.9：WidgetCenter 是 Swift-only，ObjC 运行时调不到（旧写法从没生效，
     // 图标靠 15 分钟 timeline 兜底才变）。改调编入主 App 的 Swift helper
     // PinWidgetReloader.reloadAll，保存后小组件实时刷新。
-    // App Group 未生效时 widget 读不到这份数据，刷新了也还是默认动作，
-    // 界面页脚/状态行明示，须带 App Group 证书签装。
+    // App Group 未生效时 widget 读不到这份数据（界面不再红字提醒，
+    // 直跳小组件不依赖 App Group，见页脚）。
     Class reloader = NSClassFromString(@"PinWidgetReloader");
     if ([reloader respondsToSelector:@selector(reloadAll)])
         [reloader performSelector:@selector(reloadAll)];
@@ -186,7 +164,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 @end
 
-// 预览格子：图标+名称，编辑状态右上角红 X 移除
+// 预览格子：图标+名称，编辑状态左上角红色减号移除（常规状态隐藏）
 @interface PreviewCell : UICollectionViewCell
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *nameLabel;
@@ -211,14 +189,14 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         self.xButton.layer.borderColor = CNCNSurface().CGColor;
         [self.xButton setTitle:@"−" forState:UIControlStateNormal];
         self.xButton.titleLabel.font = [UIFont boldSystemFontOfSize:13];
-        self.xButton.hidden = NO; // 减号常显，点按即移除，不用先进编辑
+        self.xButton.hidden = YES; // v2.5：常规状态不显示减号，只有编辑状态显示（照启动器）
         [self.xButton addTarget:self action:@selector(xTap) forControlEvents:UIControlEventTouchUpInside];
         [self.contentView addSubview:self.xButton];
     }
     return self;
 }
 - (void)xTap { if (self.onRemove) self.onRemove(); }
-- (void)prepareForReuse { [super prepareForReuse]; self.onRemove = nil; self.iconView.image = nil; self.xButton.hidden = NO; }
+- (void)prepareForReuse { [super prepareForReuse]; self.onRemove = nil; self.iconView.image = nil; self.xButton.hidden = YES; }
 @end
 
 
@@ -258,7 +236,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 @property (nonatomic, strong) NSMutableArray *actions;
 @property (nonatomic, strong) UICollectionView *previewView;
 @property (nonatomic, strong) UILabel *statusLabel;
-@property (nonatomic, strong) UIButton *doneButton;
+@property (nonatomic, strong) UIBarButtonItem *editButton;
 @property (nonatomic, assign) BOOL previewEditing;
 @property (nonatomic, assign) BOOL previewMoving;
 @property (nonatomic, assign) BOOL previewOrderDirty;
@@ -282,9 +260,10 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     self.navigationController.navigationBar.tintColor = CNCNInk();
     [self buildHeader];
     [self buildDock];
+    self.editButton = [[UIBarButtonItem alloc] initWithTitle:@"编辑" style:UIBarButtonItemStylePlain target:self action:@selector(togglePreviewEdit)];
     self.navigationItem.rightBarButtonItems = @[
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)],
-        self.editButtonItem];
+        self.editButton];
 }
 
 // 头部：渐变卡 + 状态行 + 小组件预览（照启动器：预览在上、列表在下）。
@@ -292,7 +271,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 // 下方列表点绿色 + 添加到预览；每次增删排序都 SaveActions 实时刷小组件。
 - (void)buildHeader {
     // v2.3 简约启动器版面（照用户第二图）：去掉渐变 hero 大卡和悬浮 dock。
-    // 上方框 = 小组件预览，只展示已添加的（红色减号移除、长按拖动排序）；
+    // 上方框 = 小组件预览，只展示已添加的（常规无减号，点「编辑」或长按才显红色减号移除并可拖动排序）；
     // 下方列表绿色 + 添加到上方，只有添加了的才在小组件展示（inWidget 过滤，
     // 小组件侧 PinStore.load() 只取已添加，顺序即预览序）。
     CGFloat w = UIScreen.mainScreen.bounds.size.width;
@@ -335,21 +314,12 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         [self.previewView addGestureRecognizer:lp];
         [card addSubview:self.previewView];
     }
-    self.doneButton.hidden = YES;
     self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(16,48+cardH,w-32,32)];
     self.statusLabel.numberOfLines = 2;
     self.statusLabel.font = [UIFont systemFontOfSize:12];
-    if (GroupDefaults()) {
-        self.statusLabel.textColor = CNCNSecondary();
-        self.statusLabel.text = @"正在查桌面小组件…";
-    } else if (SignedEntitlementHasGroup()) {
-        // 权限在签名里、容器却拿不到：描述文件没这个 App Group
-        self.statusLabel.textColor = UIColor.systemRedColor;
-        self.statusLabel.text = @"⚠ 签名里有 App Group 权限但容器打不开：描述文件里没建 group.com.donk.pinwidget，或签名时改了 bundleId。图标暂不同步，见包内签名说明";
-    } else {
-        self.statusLabel.textColor = UIColor.systemRedColor;
-        self.statusLabel.text = @"⚠ 签名把 App Group 权限清空了，图标不同步。重签时保留 entitlements（包内附 PinWidget.entitlements），不要清空权限";
-    }
+    // v2.5：去掉红色 App Group 提醒，状态行只讲直接跳转（灰色次要字）
+    self.statusLabel.textColor = CNCNSecondary();
+    self.statusLabel.text = @"直接跳转：桌面添加「快捷直跳」，长按编辑选应用，点按不回本 App";
     [hdr addSubview:self.statusLabel];
     self.tableView.tableHeaderView = hdr;
     [self refreshWidgetStatus];
@@ -361,7 +331,6 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 // 查桌面小组件种类，状态行明示：还回主 App 多半是桌面仍是旧 URL 小组件
 - (void)refreshWidgetStatus {
-    if (!GroupDefaults()) return; // 红字警告已占状态行
     Class reloader = NSClassFromString(@"PinWidgetReloader");
     if (![reloader respondsToSelector:@selector(currentKinds:)]) return;
     __weak typeof(self) ws = self;
@@ -371,18 +340,18 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         NSString *t;
         if (direct && old) t = @"桌面两个小组件都在：点「快捷直跳」不闪，旧的会回本 App，建议删掉旧的";
         else if (direct) t = @"✓ 桌面是「快捷直跳」，点按直接打开不回本 App";
-        else if (old) t = @"⚠ 桌面还是旧 URL 小组件，所以点按先回本 App 再跳。长按桌面删掉它，添加「快捷直跳」再长按编辑选应用";
+        else if (old) t = @"桌面还是旧 URL 小组件，所以点按先回本 App 再跳。长按桌面删掉它，添加「快捷直跳」再长按编辑选应用";
         else t = @"桌面还没添加小组件：长按桌面 → 添加「快捷直跳」（不闪）";
         ws.statusLabel.text = t;
-        ws.statusLabel.textColor = (old && !direct) ? UIColor.systemRedColor : CNCNSecondary();
+        ws.statusLabel.textColor = CNCNSecondary();
     };
     // 签后自检：appex/元数据被签名工具丢弃时当场明示（直跳编辑页崩的常见因）
     NSString *appex = [[NSBundle mainBundle].bundlePath stringByAppendingPathComponent:@"PlugIns/PinWidgetExtension.appex"];
     BOOL appexOK = [[NSFileManager defaultManager] fileExistsAtPath:appex];
     BOOL metaOK = [[NSFileManager defaultManager] fileExistsAtPath:[appex stringByAppendingPathComponent:@"Metadata.appintents/extract.actionsdata"]];
     if (!appexOK || !metaOK) {
-        self.statusLabel.text = @"⚠ 签名把小组件扩展或其元数据弄丢了：换签名工具重签，保留 PlugIns 里的扩展";
-        self.statusLabel.textColor = UIColor.systemRedColor;
+        self.statusLabel.text = @"小组件扩展或其元数据被签名弄丢了：换签名工具重签，保留 PlugIns 里的扩展";
+        self.statusLabel.textColor = CNCNSecondary();
         return;
     }
     [reloader performSelector:@selector(currentKinds:) withObject:cb];
@@ -391,11 +360,13 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [super viewWillAppear:animated];
     [self refreshWidgetStatus];
 }
-- (void)endPreviewEdit {
-    self.previewEditing = NO;
-    self.doneButton.hidden = YES;
-    for (PreviewCell *c in self.previewView.visibleCells) c.xButton.hidden = NO;
+- (void)setPreviewEditing:(BOOL)editing {
+    _previewEditing = editing;
+    self.editButton.title = editing ? @"完成" : @"编辑";
+    for (PreviewCell *c in self.previewView.visibleCells) c.xButton.hidden = !editing;
 }
+- (void)togglePreviewEdit { self.previewEditing = !self.previewEditing; }
+- (void)endPreviewEdit { self.previewEditing = NO; }
 // v2.0 长按闪退修复：v1.9 在 Began 里先 reloadData 再同帧 beginInteractiveMovement，
 // reload 把 cell 全部作废、layout 还没重建就开始交互拖动，iOS 27 直接 trap。
 // 改法：不 reload，只把可见 cell 的 × 显示出来；layoutIfNeeded 后再 begin 并查返回值；
@@ -406,8 +377,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     switch (gr.state) {
         case UIGestureRecognizerStateBegan: {
             if (!ip || ip.item >= SelectedCount(self.actions)) return;
-            self.previewEditing = YES;
-            self.doneButton.hidden = NO;
+            self.previewEditing = YES; // 长按进编辑：减号这时才显示
             [self.previewView layoutIfNeeded];
             self.previewMoving = [self.previewView beginInteractiveMovementForItemAtIndexPath:ip];
             break;
@@ -436,7 +406,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     NSDictionary *a = self.actions[ip.item]; // 已添加排在前面，预览序=数组序
     c.iconView.image = PinIconImage(a, 48);
     c.nameLabel.text = a[@"name"];
-    c.xButton.hidden = NO;
+    c.xButton.hidden = !self.previewEditing; // 常规隐藏，编辑才显
     __weak typeof(self) ws = self;
     NSInteger idx = ip.item;
     c.onRemove = ^{ [ws removeFromWidgetAtIndex:idx]; };
@@ -485,8 +455,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效，小组件只能显示默认动作、自定义图标不同步。包内附 PinWidget.entitlements 与签名说明：证书后台建 App Group group.com.donk.pinwidget 并勾进描述文件，签名保留 entitlements、不改 bundleId。\n";
-    return [warn stringByAppendingString:@"不闪直跳（iOS 27）：删掉桌面旧的「快捷跳转」小组件，添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。旧「快捷跳转」走 URL 转跳，会闪一下，只适合自定义深链和自定义图标；点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.4"];
+    return @"直接跳转为主（iOS 27）：桌面添加「快捷直跳」，长按它→编辑小组件→选应用，点按直接打开不回本 App。下方列表是 URL 动作（自定义深链/图标），点 + 添加到上方预览；旧「快捷跳转」小组件走 URL 转跳会闪一下。点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.5";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];

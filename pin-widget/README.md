@@ -1,4 +1,4 @@
-# 快捷跳转 v2.4
+# 快捷跳转 v2.5
 
 照 Pin 样式的小组件 URL 跳转：主 App 编辑动作（名称/URL Scheme/图标/颜色），桌面小组件图标网格点按跳转。
 
@@ -7,7 +7,7 @@
 - 默认动作：微信/支付宝/扫一扫/淘宝/抖音/小红书/设置/相机
 - 小组件小 4 个（2 列）、中 10 个（5 列）、大 20 个（5 列），图标 38pt
 - 「快捷跳转」小组件点按走 Link 转跳 pinwidget://（自定义 scheme 深链，闪浅色页一下）；v1.6 新增 iOS 27「快捷直跳」小组件：RunSystemShortcutIntent 系统直跳不闪，长按编辑小组件亲自选 App/快捷指令（系统限制，主 App 列表不能自动同步、图标显示名称）；v1.7 修 iOS 27 SDK 强制 UIScene 生命周期（v1.6 启动闪退）
-- 软件内显示版本 2.4
+- 软件内显示版本 2.5
 - 构建：GitHub Actions xcode-27 runner（iOS 27 SDK）跑 build-mac.sh，含 App Intents 元数据生成
 
 - v1.8：后台快照改显示列表（去遮罩/空白根视图）；自定义图标改 36pt 圆角小图标+小组件预览网格（照启动器样式）；直跳小组件排第一并标注推荐，旧 URL 小组件标注会闪
@@ -19,3 +19,4 @@
 - v2.3：简约启动器版面（照启动器图）：去掉渐变 hero 大卡与悬浮 dock，白底普通列表；上方框=小组件预览只展示已添加（左上角红色减号常显移除、长按拖动排序），下方列表绿色 + 添加到上方、已添加灰 ✓，只有添加的才在小组件展示。App Group 图标没同步定责：权限已签进包，但重签时签名工具清空 entitlements 或描述文件里没建 group.com.donk.pinwidget，系统就把权限去掉；v2.3 状态行用 SecTask 读签名内 entitlements 分清两种丢法并明示，entitlements 两份文件+签名说明.txt 随包放进 .app，签名工具选自定义 entitlements 导入、证书后台建 group 并勾进两个 App ID 的描述文件、不改 bundleId 即可生效；签不出时替代用「快捷直跳」小组件（不依赖 App Group）
 
 - v2.4：修 v2.3 启动闪退——SecTaskCopyValueForEntitlement 第二参须 CFStringRef，v2.3 误传 C 字符串，系统当 NSDictionary 查 key 解引用崩（.ips 实证 buildHeader）；改 CFSTR。
+- v2.5：常规状态预览不显示红色减号（照启动器图），点右上角「编辑」或长按预览进编辑状态才显减号移除、拖动排序，「完成」退出；去掉红色 App Group 提醒（状态行/页脚不再红字，SecTask 诊断一并去除）；直接跳转为主：状态行与页脚先讲「快捷直跳」不回主 App，URL 动作列表为辅。
