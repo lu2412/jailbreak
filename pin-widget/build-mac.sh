@@ -11,6 +11,7 @@ xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -parse-as-li
   -Xlinker -e -Xlinker _NSExtensionMain \
   src/Shared.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension
 cp src/Info.plist Payload/PinWidget.app/Info.plist
+python3 tools/make_icon.py Payload/PinWidget.app
 cp widget/Info.plist Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Info.plist
 printf 'APPL????' > Payload/PinWidget.app/PkgInfo
 chmod +x Payload/PinWidget.app/PinWidget Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension

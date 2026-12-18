@@ -49,7 +49,7 @@ static UIColor *HexColor(NSString *hex) {
 @implementation ListVC
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"Pin跳转";
+    self.title = @"快捷跳转";
     self.actions = LoadActions();
     self.navigationItem.rightBarButtonItems = @[
         [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)],
@@ -65,7 +65,7 @@ static UIColor *HexColor(NSString *hex) {
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
     NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效（签名工具去掉了），小组件只能显示默认动作，编辑不会同步。换带 App Group 的证书签可解决。\n";
-    return [warn stringByAppendingString:@"桌面长按添加「Pin跳转」小组件即可。版本 1.0"];
+    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。版本 1.1"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -85,7 +85,13 @@ static UIColor *HexColor(NSString *hex) {
     [t deselectRowAtIndexPath:ip animated:YES];
     if (ip.section == 1) { [self add]; return; }
     NSURL *u = [NSURL URLWithString:self.actions[ip.row][@"url"]];
-    if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+    if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
+        if (!ok) {
+            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:@"这个 URL 没有对应的 App，或 scheme 写错了" preferredStyle:UIAlertControllerStyleAlert];
+            [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+            [self presentViewController:ac animated:YES completion:nil];
+        }
+    }];
 }
 - (void)tableView:(UITableView *)t accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)ip {
     [self editIndex:ip.row];
@@ -133,6 +139,8 @@ static UIColor *HexColor(NSString *hex) {
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
+@property (nonatomic, strong) NSURL *pendingURL;
+- (void)handleJumpURL:(NSURL *)url;
 @end
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)o {
@@ -140,7 +148,43 @@ static UIColor *HexColor(NSString *hex) {
     ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
     [self.window makeKeyAndVisible];
+    NSURL *u = o[UIApplicationLaunchOptionsURLKey];
+    if (u) [self handleJumpURL:u];
     return YES;
+}
+// 小组件点按：系统把 pinwidget://open?u=<目标> 交给主 App，这里解出目标再转跳。
+// 上一版小组件直接塞外 App 的 scheme、主 App 又没这个处理，点按就闪退/没反应。
+- (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary *)options {
+    [self handleJumpURL:url];
+    return YES;
+}
+- (void)handleJumpURL:(NSURL *)url {
+    NSURL *target = nil;
+    if ([url.scheme isEqualToString:@"pinwidget"]) {
+        for (NSURLQueryItem *q in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems) {
+            if ([q.name isEqualToString:@"u"] && q.value.length) target = [NSURL URLWithString:q.value];
+        }
+    } else if (url.scheme.length) {
+        target = url;
+    }
+    if (!target) return;
+    self.pendingURL = target;
+    if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) [self openPending];
+}
+- (void)applicationDidBecomeActive:(UIApplication *)app { [self openPending]; }
+- (void)openPending {
+    NSURL *u = self.pendingURL;
+    if (!u) return;
+    self.pendingURL = nil;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
+            if (ok) return;
+            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:[NSString stringWithFormat:@"%@ 没有对应的 App，或 scheme 写错了", u.absoluteString] preferredStyle:UIAlertControllerStyleAlert];
+            [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+            UIViewController *root = [UIApplication sharedApplication].windows.firstObject.rootViewController;
+            [root presentViewController:ac animated:YES completion:nil];
+        }];
+    });
 }
 @end
 int main(int argc, char *argv[]) {
