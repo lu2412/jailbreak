@@ -38,14 +38,9 @@ static NSMutableArray *LoadActions(void) {
         if (!m[@"inWidget"]) m[@"inWidget"] = @YES;
         [m[@"inWidget"] boolValue] ? [sel addObject:m] : [unsel addObject:m];
     }
-    // 不变量：已添加的排在前面（顺序=小组件/预览顺序），未添加的在后面
+    // 已添加的排在前面（App 内顺序，直跳认图标/排序参考），未添加的在后面
     [sel addObjectsFromArray:unsel];
     return sel;
-}
-static NSInteger SelectedCount(NSArray *list) {
-    NSInteger n = 0;
-    for (NSDictionary *a in list) if ([a[@"inWidget"] boolValue]) n++;
-    return n;
 }
 static void SaveActions(NSArray *list) {
     NSData *d = [NSJSONSerialization dataWithJSONObject:list options:0 error:nil];
@@ -69,7 +64,7 @@ static UIColor *HexColor(NSString *hex) {
 }
 
 
-// 列表/预览小图标（照启动器样式）：36pt 圆角方块，自定义图裁进圆角，
+// 列表小图标（照启动器样式）：36pt 圆角方块，自定义图裁进圆角，
 // SF Symbol 白字压彩色底。cell imageView 按图片尺寸排版，
 // 直接塞 120px 原图会撑满整行（v1.7 真机图），必须先缩到 36。
 static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
@@ -164,41 +159,6 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 @end
 
-// 预览格子：图标+名称，编辑状态左上角红色减号移除（常规状态隐藏）
-@interface PreviewCell : UICollectionViewCell
-@property (nonatomic, strong) UIImageView *iconView;
-@property (nonatomic, strong) UILabel *nameLabel;
-@property (nonatomic, strong) UIButton *xButton;
-@property (nonatomic, copy) void (^onRemove)(void);
-@end
-@implementation PreviewCell
-- (instancetype)initWithFrame:(CGRect)f {
-    if ((self = [super initWithFrame:f])) {
-        self.iconView = [[UIImageView alloc] initWithFrame:CGRectMake((f.size.width-48)/2,6,48,48)];
-        [self.contentView addSubview:self.iconView];
-        self.nameLabel = [[UILabel alloc] initWithFrame:CGRectMake(0,56,f.size.width,16)];
-        self.nameLabel.font = CNRounded(11, UIFontWeightBold);
-        self.nameLabel.textAlignment = NSTextAlignmentCenter;
-        self.nameLabel.textColor = CNCNSecondary();
-        [self.contentView addSubview:self.nameLabel];
-        self.xButton = [UIButton buttonWithType:UIButtonTypeCustom];
-        self.xButton.frame = CGRectMake((f.size.width-48)/2-8,0,24,24); // 照启动器：左上角红色减号
-        self.xButton.backgroundColor = UIColor.systemRedColor;
-        self.xButton.layer.cornerRadius = 12;
-        self.xButton.layer.borderWidth = 1.5;
-        self.xButton.layer.borderColor = CNCNSurface().CGColor;
-        [self.xButton setTitle:@"−" forState:UIControlStateNormal];
-        self.xButton.titleLabel.font = [UIFont boldSystemFontOfSize:13];
-        self.xButton.hidden = YES; // v2.5：常规状态不显示减号，只有编辑状态显示（照启动器）
-        [self.xButton addTarget:self action:@selector(xTap) forControlEvents:UIControlEventTouchUpInside];
-        [self.contentView addSubview:self.xButton];
-    }
-    return self;
-}
-- (void)xTap { if (self.onRemove) self.onRemove(); }
-- (void)prepareForReuse { [super prepareForReuse]; self.onRemove = nil; self.iconView.image = nil; self.xButton.hidden = YES; }
-@end
-
 
 // 行卡 cell：卡片 frame 在 layoutSubviews 里按最终 bounds 算。
 // v2.0 在 cellForRow 里用未定宽的 bounds 算 backgroundView frame + FlexibleWidth，
@@ -232,14 +192,9 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 @end
 
-@interface ListVC : UITableViewController <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout>
+@interface ListVC : UITableViewController
 @property (nonatomic, strong) NSMutableArray *actions;
-@property (nonatomic, strong) UICollectionView *previewView;
 @property (nonatomic, strong) UILabel *statusLabel;
-@property (nonatomic, strong) UIBarButtonItem *editButton;
-@property (nonatomic, assign) BOOL previewEditing;
-@property (nonatomic, assign) BOOL previewMoving;
-@property (nonatomic, assign) BOOL previewOrderDirty;
 @property (nonatomic, strong) UIView *dock;
 @end
 @implementation ListVC
@@ -260,66 +215,20 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     self.navigationController.navigationBar.tintColor = CNCNInk();
     [self buildHeader];
     [self buildDock];
-    self.editButton = [[UIBarButtonItem alloc] initWithTitle:@"编辑" style:UIBarButtonItemStylePlain target:self action:@selector(togglePreviewEdit)];
-    self.navigationItem.rightBarButtonItems = @[
-        [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)],
-        self.editButton];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAdd target:self action:@selector(add)];
 }
 
-// 头部：渐变卡 + 状态行 + 小组件预览（照启动器：预览在上、列表在下）。
-// v1.9 预览可编辑：长按预览图标进编辑（右上角 X 移除、拖动实时排序），
-// 下方列表点绿色 + 添加到预览；每次增删排序都 SaveActions 实时刷小组件。
+// 头部只剩状态行。v2.8 按用户令删小组件预览区：直跳的选择/顺序在
+// 小组件长按编辑里定，主 App 列表只作名称/图标参考，预览框没意义了。
 - (void)buildHeader {
-    // v2.3 简约启动器版面（照用户第二图）：去掉渐变 hero 大卡和悬浮 dock。
-    // 上方框 = 小组件预览，只展示已添加的（常规无减号，点「编辑」或长按才显红色减号移除并可拖动排序）；
-    // 下方列表绿色 + 添加到上方，只有添加了的才在小组件展示（inWidget 过滤，
-    // 小组件侧 PinStore.load() 只取已添加，顺序即预览序）。
     CGFloat w = UIScreen.mainScreen.bounds.size.width;
-    NSInteger cols = 5;
-    NSInteger sel = SelectedCount(self.actions);
-    NSInteger rows = MAX(1, (NSInteger)ceil(sel / (double)cols));
-    CGFloat cardH = rows * 78 + 16;
-    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,16+20+8+cardH+36)];
+    UIView *hdr = [[UIView alloc] initWithFrame:CGRectMake(0,0,0,52)];
     hdr.backgroundColor = CNCNCanvas();
-    UILabel *pl = [[UILabel alloc] initWithFrame:CGRectMake(16,12,w-32,20)];
-    pl.text = @"小组件预览"; pl.font = [UIFont systemFontOfSize:13];
-    pl.textColor = CNCNSecondary();
-    [hdr addSubview:pl];
-    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(16,40,w-32,cardH)];
-    card.backgroundColor = CNCNSurface();
-    card.layer.cornerRadius = 16; card.layer.cornerCurve = kCACornerCurveContinuous;
-    [hdr addSubview:card];
-    if (sel == 0) {
-        UILabel *empty = [[UILabel alloc] initWithFrame:card.bounds];
-        empty.text = @"还没添加，点下方列表的绿色 + 添加到小组件";
-        empty.font = [UIFont systemFontOfSize:14]; empty.textColor = CNCNSecondary();
-        empty.textAlignment = NSTextAlignmentCenter;
-        [card addSubview:empty];
-        self.previewView = nil;
-    } else {
-        UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
-        CGFloat cellW = (w-32-16) / cols;
-        layout.itemSize = CGSizeMake(cellW, 78);
-        layout.minimumInteritemSpacing = 0;
-        layout.minimumLineSpacing = 0;
-        layout.sectionInset = UIEdgeInsetsMake(8,8,8,8);
-        self.previewView = [[UICollectionView alloc] initWithFrame:card.bounds collectionViewLayout:layout];
-        self.previewView.backgroundColor = UIColor.clearColor;
-        self.previewView.dataSource = self;
-        self.previewView.delegate = self;
-        self.previewView.scrollEnabled = NO;
-        [self.previewView registerClass:[PreviewCell class] forCellWithReuseIdentifier:@"p"];
-        UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(previewLongPress:)];
-        lp.minimumPressDuration = 0.35;
-        [self.previewView addGestureRecognizer:lp];
-        [card addSubview:self.previewView];
-    }
-    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(16,48+cardH,w-32,32)];
+    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectMake(16,10,w-32,36)];
     self.statusLabel.numberOfLines = 2;
     self.statusLabel.font = [UIFont systemFontOfSize:12];
-    // v2.5：去掉红色 App Group 提醒，状态行只讲直接跳转（灰色次要字）
     self.statusLabel.textColor = CNCNSecondary();
-    self.statusLabel.text = @"只留系统直跳：桌面添加「快捷直跳」，长按编辑选应用并排序，点按不回本 App，不用同步";
+    self.statusLabel.text = @"只留系统直跳：桌面或负一屏添加「快捷直跳」，长按编辑选应用并排序，点按不回本 App，不用同步";
     [hdr addSubview:self.statusLabel];
     self.tableView.tableHeaderView = hdr;
     [self refreshWidgetStatus];
@@ -338,10 +247,10 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         BOOL direct = [kinds containsObject:@"PinWidgetDirect"];
         BOOL old = [kinds containsObject:@"PinWidget"];
         NSString *t;
-        if (direct && old) t = @"桌面还有旧 URL 小组件（已下线）：删掉它，只留「快捷直跳」";
+        if (direct && old) t = @"✓ 直跳已添加；旧位小组件 v2.8 也已改直跳，长按它编辑选应用即可";
         else if (direct) t = @"✓ 桌面是「快捷直跳」，点按直接打开不回本 App";
-        else if (old) t = @"桌面还是旧 URL 小组件（已下线，所以还回本 App）。长按桌面删掉它，添加「快捷直跳」再长按编辑选应用";
-        else t = @"桌面还没添加小组件：长按桌面 → 添加「快捷直跳」（不闪）";
+        else if (old) t = @"旧位小组件 v2.8 已改直跳（负一屏点不动就是它 v2.7 被删 kind 变死位）：长按它→编辑小组件→选应用";
+        else t = @"还没添加小组件：长按桌面或负一屏 → 添加「快捷直跳」（不闪）";
         ws.statusLabel.text = t;
         ws.statusLabel.textColor = CNCNSecondary();
     };
@@ -360,103 +269,16 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     [super viewWillAppear:animated];
     [self refreshWidgetStatus];
 }
-- (void)setPreviewEditing:(BOOL)editing {
-    _previewEditing = editing;
-    self.editButton.title = editing ? @"完成" : @"编辑";
-    for (PreviewCell *c in self.previewView.visibleCells) c.xButton.hidden = !editing;
-}
-- (void)togglePreviewEdit { self.previewEditing = !self.previewEditing; }
-- (void)endPreviewEdit { self.previewEditing = NO; }
-// v2.0 长按闪退修复：v1.9 在 Began 里先 reloadData 再同帧 beginInteractiveMovement，
-// reload 把 cell 全部作废、layout 还没重建就开始交互拖动，iOS 27 直接 trap。
-// 改法：不 reload，只把可见 cell 的 × 显示出来；layoutIfNeeded 后再 begin 并查返回值；
-// 拖动中 moveItem 不 reload 表格（旧写法拖动中刷表头集合视图同样危险），松手再刷。
-- (void)previewLongPress:(UILongPressGestureRecognizer *)gr {
-    if (!self.previewView) return;
-    NSIndexPath *ip = [self.previewView indexPathForItemAtPoint:[gr locationInView:self.previewView]];
-    switch (gr.state) {
-        case UIGestureRecognizerStateBegan: {
-            if (!ip || ip.item >= SelectedCount(self.actions)) return;
-            self.previewEditing = YES; // 长按进编辑：减号这时才显示
-            [self.previewView layoutIfNeeded];
-            self.previewMoving = [self.previewView beginInteractiveMovementForItemAtIndexPath:ip];
-            break;
-        }
-        case UIGestureRecognizerStateChanged:
-            if (self.previewMoving)
-                [self.previewView updateInteractiveMovementTargetPosition:[gr locationInView:self.previewView]];
-            break;
-        case UIGestureRecognizerStateEnded:
-            if (self.previewMoving) [self.previewView endInteractiveMovement];
-            self.previewMoving = NO;
-            if (self.previewOrderDirty) { self.previewOrderDirty = NO; [self.tableView reloadData]; [self buildDock]; }
-            break;
-        default:
-            if (self.previewMoving) [self.previewView cancelInteractiveMovement];
-            self.previewMoving = NO;
-            break;
-    }
-}
-- (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)s {
-    return SelectedCount(self.actions);
-}
-- (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
-    PreviewCell *c = [cv dequeueReusableCellWithReuseIdentifier:@"p" forIndexPath:ip];
-    if (ip.item >= (NSInteger)self.actions.count) return c; // 防 reload 竞态越界
-    NSDictionary *a = self.actions[ip.item]; // 已添加排在前面，预览序=数组序
-    c.iconView.image = PinIconImage(a, 48);
-    c.nameLabel.text = a[@"name"];
-    c.xButton.hidden = !self.previewEditing; // 常规隐藏，编辑才显
-    __weak typeof(self) ws = self;
-    NSInteger idx = ip.item;
-    c.onRemove = ^{ [ws removeFromWidgetAtIndex:idx]; };
-    return c;
-}
-- (BOOL)collectionView:(UICollectionView *)cv canMoveItemAtIndexPath:(NSIndexPath *)ip { return ip.item < SelectedCount(self.actions); }
-- (void)collectionView:(UICollectionView *)cv moveItemAtIndexPath:(NSIndexPath *)from toIndexPath:(NSIndexPath *)to {
-    id a = self.actions[from.item];
-    [self.actions removeObjectAtIndex:from.item];
-    [self.actions insertObject:a atIndex:to.item];
-    SaveActions(self.actions); // 拖动排序实时同步小组件；表格松手再刷（见 previewLongPress）
-    self.previewOrderDirty = YES;
-}
-- (void)removeFromWidgetAtIndex:(NSInteger)idx {
-    NSInteger sel = SelectedCount(self.actions);
-    if (idx < 0 || idx >= sel) return;
-    NSMutableDictionary *a = self.actions[idx];
-    a[@"inWidget"] = @NO;
-    [self.actions removeObjectAtIndex:idx];
-    [self.actions insertObject:a atIndex:sel - 1]; // 落到未添加区第一个
-    SaveActions(self.actions);
-    [self buildHeader];
-    [self buildDock];
-    [self.tableView reloadData];
-}
-- (void)addToWidget:(UIButton *)b {
-    NSInteger idx = b.tag;
-    if (idx < 0 || idx >= (NSInteger)self.actions.count) return;
-    NSMutableDictionary *a = self.actions[idx];
-    // v2.6：已添加点绿色 ✓ 直接移除（全是 ✓ 时也有路可走），未添加点绿色 + 添加
-    if ([a[@"inWidget"] boolValue]) { [self removeFromWidgetAtIndex:idx]; return; }
-    NSInteger sel = SelectedCount(self.actions);
-    a[@"inWidget"] = @YES;
-    [self.actions removeObjectAtIndex:idx];
-    [self.actions insertObject:a atIndex:sel]; // 追加到预览末尾
-    SaveActions(self.actions);
-    [self buildHeader];
-    [self buildDock];
-    [self.tableView reloadData];
-}
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)t { return 2; }
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
     return s == 0 ? (NSInteger)self.actions.count : 1;
 }
 - (NSString *)tableView:(UITableView *)t titleForHeaderInSection:(NSInteger)s {
-    return s == 0 ? @"全部动作（绿色 + 添加到上方，绿色 ✓ 点按移除）" : nil;
+    return s == 0 ? @"全部动作（名称/图标供直跳小组件认图标参考）" : nil;
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v2.7 只留系统直跳小组件，URL 转跳小组件已删：桌面删掉旧的，添加「快捷直跳」，长按它→编辑小组件→选应用并排序，点按直接打开不回本 App。选择和顺序由系统保存、图标认内置目录，不靠 App Group 同步；下方列表只作名称/图标参考。点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.7";
+    return @"v2.8 删小组件预览区；负一屏点不动修复：v2.7 删了旧小组件 kind，负一屏旧位变死位点按无反应，v2.8 把旧 kind 也注册成直跳，旧位长按编辑选应用即可（或删掉重新添加「快捷直跳」）。选择和顺序由系统保存、图标认内置目录，不靠 App Group 同步；下方列表只作名称/图标参考。点小组件空白处回本 App 是系统默认，点中图标才直跳。版本 2.8";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -472,19 +294,10 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     c.textLabel.text = a[@"name"];
     c.detailTextLabel.text = a[@"url"];
     c.imageView.image = PinIconImage(a, 40);
-    // 右侧：绿色 + 添加到小组件（已添加绿色 ✓，点按移除）+ ⓘ 编辑
-    UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0,0,76,36)];
-    UIButton *addB = [UIButton buttonWithType:UIButtonTypeSystem];
-    addB.frame = CGRectMake(0,3,36,30);
-    BOOL inW = [a[@"inWidget"] boolValue];
-    [addB setImage:[UIImage systemImageNamed:inW ? @"checkmark.circle.fill" : @"plus.circle.fill"] forState:UIControlStateNormal];
-    addB.tintColor = UIColor.systemGreenColor; // v2.6：绿色 + 添加 / 绿色 ✓ 已添加（点按移除），不再灰 ✓ 无反应
-    addB.accessibilityLabel = inW ? @"已添加到小组件，点按移除" : @"添加到小组件";
-    addB.tag = ip.row;
-    [addB addTarget:self action:@selector(addToWidget:) forControlEvents:UIControlEventTouchUpInside];
-    [acc addSubview:addB];
+    // 右侧只留 ⓘ 编辑（v2.8 预览区删了，加号/对勾添加路一并去掉）
+    UIView *acc = [[UIView alloc] initWithFrame:CGRectMake(0,0,36,36)];
     UIButton *infoB = [UIButton buttonWithType:UIButtonTypeSystem];
-    infoB.frame = CGRectMake(40,3,36,30);
+    infoB.frame = CGRectMake(0,3,36,30);
     [infoB setImage:[UIImage systemImageNamed:@"info.circle"] forState:UIControlStateNormal];
     infoB.tintColor = CNCNSecondary();
     infoB.tag = ip.row;
@@ -508,7 +321,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
     }];
 }
 - (BOOL)tableView:(UITableView *)t canEditRowAtIndexPath:(NSIndexPath *)ip { return ip.section == 0; }
-- (BOOL)tableView:(UITableView *)t canMoveRowAtIndexPath:(NSIndexPath *)ip { return NO; } // 排序在上方预览拖动
+- (BOOL)tableView:(UITableView *)t canMoveRowAtIndexPath:(NSIndexPath *)ip { return NO; }
 - (void)tableView:(UITableView *)t commitEditingStyle:(UITableViewCellEditingStyle)s forRowAtIndexPath:(NSIndexPath *)ip {
     if (s == UITableViewCellEditingStyleDelete) {
         [self.actions removeObjectAtIndex:ip.row]; SaveActions(self.actions);
@@ -525,7 +338,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
         NSMutableDictionary *m = [a mutableCopy];
         if (!m[@"id"]) m[@"id"] = [NSUUID UUID].UUIDString;
         if (idx >= 0) ws.actions[idx] = m;
-        else [ws.actions insertObject:m atIndex:SelectedCount(ws.actions)]; // 新动作直接进小组件预览末尾
+        else [ws.actions addObject:m];
         SaveActions(ws.actions);
         [ws buildHeader]; [ws buildDock]; [ws.tableView reloadData];
     };

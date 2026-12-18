@@ -67,7 +67,11 @@ struct DirectProvider: AppIntentTimelineProvider {
         DirectEntry(date: Date(), configuration: configuration)
     }
     func timeline(for configuration: DirectWidgetConfigurationIntent, in context: Context) async -> Timeline<DirectEntry> {
-        Timeline(entries: [DirectEntry(date: Date(), configuration: configuration)], policy: .never)
+        // v2.8 不再 .never：负一屏旧快照会一直挂着点不动，且 iOS 27 有
+        // RunSystemShortcutIntent 触发后整块按钮卡死的已知问题（论坛实证，
+        // 划走再回来才恢复）。定期重渲染让系统重建按钮；30 分钟一刷在预算内。
+        Timeline(entries: [DirectEntry(date: Date(), configuration: configuration)],
+                 policy: .after(Date().addingTimeInterval(1800)))
     }
 }
 
@@ -232,14 +236,33 @@ struct DirectWidget: Widget {
     }
 }
 
-// v2.7：只留系统直跳小组件，URL 转跳小组件删除——桌面旧的「快捷跳转」
-// 会失效，删掉重新添加「快捷直跳」即可，点按再不回主 App。
-// WidgetBundleBuilder 不支持 body 里 if/else 可用性分支，改可用性标注：
-// 整个 bundle 标 iOS 27，body 只列直跳；iOS 27 以下无小组件（直跳本就需 27）。
+// v2.8 负一屏点不动定责：v2.7 把旧 URL 小组件 kind "PinWidget" 整个删了，
+// 系统不会删已放置的旧位（负一屏那个），而是保留成死位——界面还在、
+// 点按无任何反应（删 widget 代码旧位变白/点不动是 WidgetKit 已知行为）。
+// 修法：旧 kind 也注册成同款直跳（同配置意图/同视图），负一屏旧位原地
+// 复活，长按编辑选应用即可，不必删了重加；画廊里标注旧位兼容。
+@available(iOS 27.0, *)
+struct LegacyDirectWidget: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: "PinWidget",
+                               intent: DirectWidgetConfigurationIntent.self,
+                               provider: DirectProvider()) { entry in
+            DirectWidgetView(entry: entry)
+        }
+        .configurationDisplayName("快捷直跳（旧位兼容）")
+        .description("负一屏/桌面旧位兼容：同为 iOS 27 直跳，长按编辑选 App")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    }
+}
+
+// 只留系统直跳（旧 kind 亦直跳，见上）。WidgetBundleBuilder 不支持
+// body 里 if/else 可用性分支，改可用性标注：整个 bundle 标 iOS 27；
+// iOS 27 以下无小组件（直跳本就需 27）。
 @available(iOS 27.0, *)
 @main
 struct PinWidgetBundle: WidgetBundle {
     var body: some Widget {
         DirectWidget()
+        LegacyDirectWidget()
     }
 }

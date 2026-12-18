@@ -9,8 +9,8 @@
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>PinWidgetExtension</string>
 	<key>CFBundlePackageType</key><string>XPC!</string>
-	<key>CFBundleShortVersionString</key><string>2.7</string>
-	<key>CFBundleVersion</key><string>18</string>
+	<key>CFBundleShortVersionString</key><string>2.8</string>
+	<key>CFBundleVersion</key><string>19</string>
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>MinimumOSVersion</key><string>14.0</string>
 	<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
