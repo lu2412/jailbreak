@@ -666,7 +666,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.15：小组件同步再修——首开强制把存档推给小组件（旧版已添加、升级内容没变时 v3.14 从不推送）、取走记录落盘回前台/退后台自动补刷、直连取到的存档不再被旧缓存盖、状态行显示已添加数与取走时间；去除「已安装」读取；编辑页可从 App Store 按名称取图标。版本 3.15";
+    return @"v3.16：转跳再快——冷启动拿到目标立刻跳，不建窗口/空根视图，窗口推迟到确认非转跳才建；热启动不盖层直接跳；URL 解析走快路。动画由系统定、改不了，只能靠启动快让它不显眼。版本 3.16";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -770,17 +770,17 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
+@property (nonatomic, strong) UIWindowScene *windowScene;
 @property (nonatomic, strong) NSURL *pendingURL;
-@property (nonatomic, strong) NSDate *pendingDate;
+@property (nonatomic, assign) NSTimeInterval pendingAt;
 @property (nonatomic, assign) NSInteger openAttempts;
 @property (nonatomic, strong) UIView *coverView;
 @property (nonatomic, assign) BOOL uiBuilt;
 @property (nonatomic, copy) NSString *lastJumpKey;
-@property (nonatomic, strong) NSDate *lastJumpDate;
+@property (nonatomic, assign) NSTimeInterval lastJumpAt;
 - (void)handleJumpURL:(NSURL *)url;
 - (void)handleDidBecomeActive;
 - (void)buildUI;
-- (void)showCover;
 - (void)hideCover;
 @end
 @implementation AppDelegate
@@ -798,7 +798,11 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 // 只在确认不是转跳时调用：建列表 + 亮窗口。转跳路径永不走这里，
 // 冷启动转跳连窗口都不 makeKeyAndVisible，系统只剩启动同色底一瞬。
 - (void)buildUI {
-    if (!self.window) return;
+    if (!self.window) {
+        if (!self.windowScene) return;
+        self.window = [[UIWindow alloc] initWithWindowScene:self.windowScene];
+        self.window.backgroundColor = LaunchColor();
+    }
     if (!self.uiBuilt) {
         self.uiBuilt = YES;
         ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStylePlain];
@@ -806,16 +810,6 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
     }
     [self hideCover];
     [self.window makeKeyAndVisible];
-}
-// 热启动转跳：UI 已建、窗口已亮，先同步盖同色底（无动画）再 openURL，
-// 列表一帧不露；冷启动 UI 未建时什么都不盖（窗口本就没亮）。
-- (void)showCover {
-    if (!self.uiBuilt || !self.window.rootViewController.view || self.coverView) return;
-    UIView *v = [[UIView alloc] initWithFrame:self.window.bounds];
-    v.backgroundColor = LaunchColor();
-    v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.window addSubview:v];
-    self.coverView = v;
 }
 - (void)hideCover {
     [self.coverView removeFromSuperview];
@@ -827,31 +821,37 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
     return YES;
 }
 - (void)handleJumpURL:(NSURL *)url {
-    // scene 与 app 两条 openURL 通道可能重复送达同一 URL，1 秒内去重防重复转跳
-    if ([self.lastJumpKey isEqualToString:url.absoluteString] &&
-        [self.lastJumpDate timeIntervalSinceNow] > -1) return;
-    self.lastJumpKey = url.absoluteString;
-    self.lastJumpDate = [NSDate date];
+    // v3.16 快路：去重/解析不分配 NSDate/NSURLComponents，拿到目标立刻跳
+    NSTimeInterval now = CACurrentMediaTime();
+    NSString *key = url.absoluteString;
+    if ([self.lastJumpKey isEqualToString:key] && now - self.lastJumpAt < 1) return;
+    self.lastJumpKey = key;
+    self.lastJumpAt = now;
     NSURL *target = nil;
     if ([url.scheme isEqualToString:@"pinwidget"]) {
-        for (NSURLQueryItem *q in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems) {
-            if ([q.name isEqualToString:@"u"] && q.value.length) target = [NSURL URLWithString:q.value];
+        NSRange r = [key rangeOfString:@"?u="];
+        if (r.location == NSNotFound) r = [key rangeOfString:@"&u="];
+        if (r.location != NSNotFound) {
+            NSString *enc = [key substringFromIndex:r.location + r.length];
+            NSRange amp = [enc rangeOfString:@"&"];
+            if (amp.location != NSNotFound) enc = [enc substringToIndex:amp.location];
+            NSString *dec = [enc stringByRemovingPercentEncoding];
+            if (dec.length) target = [NSURL URLWithString:dec];
         }
     } else if (url.scheme.length) {
         target = url;
     }
     if (!target) { [self buildUI]; return; }
     self.pendingURL = target;
-    self.pendingDate = [NSDate date];
+    self.pendingAt = now;
     self.openAttempts = 0;
-    [self showCover]; // 热启动盖底；冷启动无 UI 可盖、窗口未亮
-    // 不等 active、不建 UI 立刻发起转跳；太早被系统拒了，
-    // didBecomeActive 时再补一次（那时也不先刷小组件/读存档）
+    // 热启动不盖层直接跳（同色底已够，盖层还要建视图加一帧）；
+    // 冷启动连窗口都没建。不等 active 立刻发起，太早被拒 didBecomeActive 补
     [self openPending];
 }
 - (void)handleDidBecomeActive {
     // pending 超过 3 秒说明是上次转跳的残留（手动打开 App），丢掉不乱跳
-    if (self.pendingURL && [self.pendingDate timeIntervalSinceNow] < -3) {
+    if (self.pendingURL && CACurrentMediaTime() - self.pendingAt > 3) {
         self.pendingURL = nil;
         [self buildUI];
         PinSyncForeground();
@@ -867,7 +867,8 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
     if (!u) return;
     self.openAttempts++;
     __weak typeof(self) ws = self;
-    [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
+    static NSDictionary *opts; if (!opts) opts = @{};
+    [[UIApplication sharedApplication] openURL:u options:opts completionHandler:^(BOOL ok) {
         if (ok) { ws.pendingURL = nil; return; }
         // 第一次失败多半是发起太早（还没 active）：前台时立刻补开一次；
         // 还在 inactive 就留 pending 等 didBecomeActive 补开；已退后台不乱跳
@@ -894,20 +895,15 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
     if (![scene isKindOfClass:[UIWindowScene class]]) return;
     AppDelegate *ad = [self appDelegate];
-    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
-    self.window.backgroundColor = LaunchColor();
-    // 最小空根视图：只给窗口一个同色底，不建列表、不读存档
-    UIViewController *plain = [[UIViewController alloc] init];
-    plain.view.backgroundColor = LaunchColor();
-    self.window.rootViewController = plain;
-    ad.window = self.window;
+    ad.windowScene = (UIWindowScene *)scene;
     NSURL *u = options.URLContexts.anyObject.URL;
     if (u) {
-        // 冷启动转跳：不 buildUI、不 makeKeyAndVisible，拿到目标立刻跳；
-        // 跳成/跳不成/切回来时由 handleDidBecomeActive/openPending 决定建界面
+        // v3.16 冷启动转跳：不建窗口/空根视图/同色底，拿到目标立刻跳；
+        // 窗口推迟到 buildUI（确认非转跳/切回来/打不开）才建
         [ad handleJumpURL:u];
     } else {
         [ad buildUI];
+        self.window = ad.window;
     }
 }
 // 小组件点按热启动：URL 经 scene 通道送达（冷启动走 willConnect 的 URLContexts）

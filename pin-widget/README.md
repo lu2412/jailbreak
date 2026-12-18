@@ -1,4 +1,4 @@
-# 快捷跳转 v3.15
+# 快捷跳转 v3.16
 
 照 Pin 样式的小组件 URL 跳转：主 App 编辑动作（名称/URL Scheme/图标/颜色），桌面小组件图标网格点按跳转。
 
@@ -7,7 +7,7 @@
 - 默认动作：微信/支付宝/扫一扫/淘宝/抖音/小红书/设置/相机
 - 小组件小 4 个（2 列）、中 10 个（5 列）、大 20 个（5 列），图标 38pt
 - 「快捷跳转」小组件点按走 Link 转跳 pinwidget://（自定义 scheme 深链，闪浅色页一下）；v1.6 新增 iOS 27「快捷直跳」小组件：RunSystemShortcutIntent 系统直跳不闪，长按编辑小组件亲自选 App/快捷指令（系统限制，主 App 列表不能自动同步、图标显示名称）；v1.7 修 iOS 27 SDK 强制 UIScene 生命周期（v1.6 启动闪退）
-- 软件内显示版本 3.15
+- 软件内显示版本 3.16
 - 构建：GitHub Actions xcode-27 runner 跑 build-mac.sh（直跳 appex 生成 App Intents 元数据）
 
 - v1.8：后台快照改显示列表（去遮罩/空白根视图）；自定义图标改 36pt 圆角小图标+小组件预览网格（照启动器样式）；直跳小组件排第一并标注推荐，旧 URL 小组件标注会闪
@@ -59,3 +59,5 @@
 - v3.15：用户真机 v3.14 仍只一个淘宝（微信图标）、已全部添加没同步，令去除读取 App、加 App Store 图标下载。定责：①旧版已全部添加、升级内容没变，v3.14「没变不 bump 不 reload」从未推送；②补刷判断靠进程内 gLastReloadJSON，冷启动为 nil，回前台/退后台永远不补刷；③小组件直连取到最新存档后还比 ts，旧缓存 ts 更大就丢新存档读旧缓存；④同步口 bind 失败 dispatch_once 不再重试。修法：首开强制 bump ts（大于旧存档）+定向 reload、取走记录落盘 pin_last_served_* 按 ts 判断补刷（节流 20 秒、桌面没放不刷）、直连取到即真值无条件采用（Widget/Today 同修、非阻塞 connect 0.8s）、同步口失败可重试、状态行显示已添加数/存档时间/小组件取走数与时间、格子 identity 改动作 id+图标长度防串位。去除「已安装」整段（入口+私有接口代码全删）。编辑页加「从 App Store 取图标」：按名称走 iTunes Search API（country=CN）列前 6 个选、下载 artworkUrl512 缩 120 存 icon、保存后同步；另加清除自定义图标。未真机验
 
 - v3.15 重推：run #47 报 pin-widget/PinWidget.swift:1256 字符串未闭合，核查本地与仓库 pin-widget-build 分支均无此文件（主 App 为 src/main.m，Swift 仅 Shared/WidgetReloader/Widget/DirectWidget/App），出错行「在 Finder 中显示」全仓搜不到，应是认错 run；本次只改 README 重新触发 build-pinwidget，功能代码未动。
+
+- v3.16：转跳再快——冷启动不建窗口/空根视图拿到目标立刻 openURL，窗口推迟到确认非转跳才建；热启动不盖层直接跳；URL 快路解析。跳转动画由系统定（点小组件先放大宿主再切目标、两段；点图标一段），App 改不了，只能靠快+同色底不显眼
