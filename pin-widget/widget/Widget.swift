@@ -1,6 +1,5 @@
 import WidgetKit
 import SwiftUI
-import AppIntents
 
 struct Entry: TimelineEntry {
     let date: Date
@@ -18,24 +17,8 @@ struct Provider: TimelineProvider {
     }
 }
 
-// v1.3：点按 AppIntent 交系统 OpenURLIntent 执行，不再经主 App 转跳（不闪主 App）。
-// https 走系统 OpenURLIntent（iOS 18+）；自定义 scheme 系统文档只认 universal link，
-// perform 里动态调 LSApplicationWorkspace 直接开目标 App（自签自用，非上架包）。
-@available(iOS 18.0, *)
-struct OpenTargetIntent: AppIntent {
-    static var title: LocalizedStringResource = "打开目标"
-    static var isDiscoverable: Bool = false
-    static var openAppWhenRun: Bool = false
-    @Parameter(title: "URL") var target: String
-    init() { target = "" }
-    init(target: String) { self.target = target }
-    func perform() async throws -> some IntentResult & OpensIntent {
-        // v1.3: LSApplicationWorkspace 在扩展沙盒被拦（真机实证没反应）。
-        // 改把 OpenURLIntent 交回系统执行，自定义 scheme 也走这条。
-        return .result(opensIntent: OpenURLIntent(URL(string: target) ?? URL(string: "pinwidget://")!))
-    }
-}
-
+// v1.4：AppIntent/OpenURLIntent 自定义 scheme 真机实证被拦（点按没反应），
+// 回 Link 转跳 pinwidget://open?u=<目标>，主 App 透明无界面立即转跳，闪一下最小化。
 struct CellView: View {
     let a: PinAction
     var body: some View {
@@ -72,11 +55,7 @@ struct RowView: View {
     var body: some View {
         HStack(spacing: 12) {
             ForEach(items) { (a: PinAction) in
-                if #available(iOS 18.0, *) {
-                    Button(intent: OpenTargetIntent(target: a.url)) { CellView(a: a) }
-                        .buttonStyle(.plain)
-                } else if let u = jumpURL(a) {
-                    // iOS 17 以下没有交互式小组件，退回旧 Link 转跳（会闪主 App）
+                if let u = jumpURL(a) {
                     Link(destination: u) { CellView(a: a) }
                 } else {
                     CellView(a: a)

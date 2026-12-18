@@ -151,7 +151,7 @@ static UIColor *HexColor(NSString *hex) {
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
     NSString *warn = GroupDefaults() ? @"" : @"App Group 未生效（签名工具去掉了），小组件只能显示默认动作，编辑不会同步。换带 App Group 的证书签可解决。\n";
-    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。版本 1.3"];
+    return [warn stringByAppendingString:@"桌面长按添加「快捷跳转」小组件即可。版本 1.4"];
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -214,20 +214,53 @@ static UIColor *HexColor(NSString *hex) {
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @property (nonatomic, strong) NSURL *pendingURL;
+@property (nonatomic, strong) UIView *coverView;
+@property (nonatomic, assign) BOOL uiBuilt;
 - (void)handleJumpURL:(NSURL *)url;
+- (void)buildUI;
+- (void)showCover;
+- (void)hideCover;
 @end
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)o {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
-    self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
-    [self.window makeKeyAndVisible];
+    self.window.backgroundColor = UIColor.clearColor;
     NSURL *u = o[UIApplicationLaunchOptionsURLKey];
-    if (u) [self handleJumpURL:u];
+    if (u) {
+        // 冷启动转跳：不建列表界面，透明空根视图，立即转跳，闪一下最小化
+        UIViewController *blank = [[UIViewController alloc] init];
+        blank.view.backgroundColor = UIColor.clearColor;
+        self.window.rootViewController = blank;
+        [self.window makeKeyAndVisible];
+        [self handleJumpURL:u];
+    } else {
+        [self buildUI];
+        [self.window makeKeyAndVisible];
+    }
     return YES;
 }
-// 小组件点按：系统把 pinwidget://open?u=<目标> 交给主 App，这里解出目标再转跳。
-// 上一版小组件直接塞外 App 的 scheme、主 App 又没这个处理，点按就闪退/没反应。
+- (void)buildUI {
+    if (self.uiBuilt) return;
+    self.uiBuilt = YES;
+    ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStyleInsetGrouped];
+    self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
+}
+// 退后台时盖透明遮罩：小组件点按热启动时系统先露的快照是空的，不露列表界面
+- (void)showCover {
+    if (!self.uiBuilt || self.coverView) return;
+    self.coverView = [[UIView alloc] initWithFrame:self.window.bounds];
+    self.coverView.backgroundColor = UIColor.clearColor;
+    self.coverView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.window addSubview:self.coverView];
+    self.window.rootViewController.view.alpha = 0;
+}
+- (void)hideCover {
+    [self.coverView removeFromSuperview];
+    self.coverView = nil;
+    self.window.rootViewController.view.alpha = 1;
+}
+- (void)applicationWillResignActive:(UIApplication *)app { [self showCover]; }
+// 小组件点按：系统把 pinwidget://open?u=<目标> 交给主 App，这里解出目标立即转跳（无延迟）。
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary *)options {
     [self handleJumpURL:url];
     return YES;
@@ -241,24 +274,31 @@ static UIColor *HexColor(NSString *hex) {
     } else if (url.scheme.length) {
         target = url;
     }
-    if (!target) return;
+    if (!target) { [self buildUI]; [self hideCover]; return; }
     self.pendingURL = target;
-    if ([UIApplication sharedApplication].applicationState == UIApplicationStateActive) [self openPending];
+    [self showCover];
+    // 不等 didBecomeActive、不加延迟：能开就立刻开，闪一下最短
+    [self openPending];
 }
-- (void)applicationDidBecomeActive:(UIApplication *)app { [self openPending]; }
+- (void)applicationDidBecomeActive:(UIApplication *)app {
+    if (self.pendingURL) [self openPending];
+    else [self hideCover];
+}
 - (void)openPending {
     NSURL *u = self.pendingURL;
     if (!u) return;
     self.pendingURL = nil;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
-            if (ok) return;
-            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:[NSString stringWithFormat:@"%@ 没有对应的 App，或 scheme 写错了", u.absoluteString] preferredStyle:UIAlertControllerStyleAlert];
-            [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
-            UIViewController *root = [UIApplication sharedApplication].windows.firstObject.rootViewController;
-            [root presentViewController:ac animated:YES completion:nil];
-        }];
-    });
+    __weak typeof(self) ws = self;
+    [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:^(BOOL ok) {
+        if (ok) return;
+        // 打不开才建界面弹窗，不让用户对着透明页
+        [ws buildUI];
+        [ws hideCover];
+        UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:[NSString stringWithFormat:@"%@ 没有对应的 App，或 scheme 写错了", u.absoluteString] preferredStyle:UIAlertControllerStyleAlert];
+        [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        UIViewController *root = ws.window.rootViewController;
+        [root presentViewController:ac animated:YES completion:nil];
+    }];
 }
 @end
 int main(int argc, char *argv[]) {
