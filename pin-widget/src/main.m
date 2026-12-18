@@ -44,6 +44,24 @@ static NSArray *PinPresets(void) {
         @{@"id":@"preset-yuan",@"name":@"我的越狱源",@"url":@"https://repo.lidahai.dpdns.org/",@"symbol":@"archivebox.fill",@"color":@"30B0C7",@"inWidget":@NO},
     ];
 }
+// v3.13 预设：用户照片定名单，只加这 10 条（名称/URL 照原样），
+// 其余 iOS-URL-Scheme 仓库条目不加。默认未添加、绿色 + 添加；
+// 已有存档补一次、删掉不重冒（pin_presets_v313），按 URL 去重
+// （淘宝 taobao:// 已有就不重复加）。
+static NSArray *PinPresetsV313(void) {
+    return @[
+        @{@"id":@"preset-v313-files",@"name":@"文件",@"url":@"shareddocuments://aaaa",@"symbol":@"folder.fill",@"color":@"007AFF",@"inWidget":@NO},
+        @{@"id":@"preset-v313-mail",@"name":@"邮箱",@"url":@"Message://",@"symbol":@"envelope.fill",@"color":@"0A84FF",@"inWidget":@NO},
+        @{@"id":@"preset-v313-notes",@"name":@"备忘录",@"url":@"mobilenotes://",@"symbol":@"note.text",@"color":@"FFCC00",@"inWidget":@NO},
+        @{@"id":@"preset-v313-taobao",@"name":@"淘宝",@"url":@"taobao://",@"symbol":@"bag.fill",@"color":@"FF5000",@"inWidget":@NO},
+        @{@"id":@"preset-v313-jd",@"name":@"京东",@"url":@"openApp.jdMobile://",@"symbol":@"cart.fill",@"color":@"E1251B",@"inWidget":@NO},
+        @{@"id":@"preset-v313-qianji",@"name":@"记账",@"url":@"qianji://",@"symbol":@"creditcard.fill",@"color":@"34C759",@"inWidget":@NO},
+        @{@"id":@"preset-v313-sg",@"name":@"sg",@"url":@"sg://",@"symbol":@"paperplane.fill",@"color":@"229ED9",@"inWidget":@NO},
+        @{@"id":@"preset-v313-shortcuts",@"name":@"快捷指令",@"url":@"shortcuts://",@"symbol":@"rectangle.stack.fill",@"color":@"5856D6",@"inWidget":@NO},
+        @{@"id":@"preset-v313-alook",@"name":@"alook",@"url":@"Alook://",@"symbol":@"safari.fill",@"color":@"FF9500",@"inWidget":@NO},
+        @{@"id":@"preset-v313-douyin",@"name":@"抖音",@"url":@"awemesso://",@"symbol":@"music.note",@"color":@"161823",@"inWidget":@NO},
+    ];
+}
 static NSUserDefaults *GroupDefaults(void) {
     if (![[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:kGroup]) return nil;
     return [[NSUserDefaults alloc] initWithSuiteName:kGroup];
@@ -130,6 +148,15 @@ static NSMutableArray *LoadActions(void) {
         for (NSDictionary *a in PinPresets()) if (![urls containsObject:a[@"url"]]) [merged addObject:a];
         raw = merged;
         [std setBool:YES forKey:@"pin_presets_v36"]; [std synchronize];
+    }
+    // v3.13 预设补一次：同 v3.6 机制，按 URL 去重、删后不重冒
+    if (![std boolForKey:@"pin_presets_v313"]) {
+        NSMutableArray *merged = [raw mutableCopy];
+        NSMutableSet *urls = [NSMutableSet set];
+        for (NSDictionary *a in raw) if ([a isKindOfClass:[NSDictionary class]] && a[@"url"]) [urls addObject:a[@"url"]];
+        for (NSDictionary *a in PinPresetsV313()) if (![urls containsObject:a[@"url"]]) [merged addObject:a];
+        raw = merged;
+        [std setBool:YES forKey:@"pin_presets_v313"]; [std synchronize];
     }
     NSMutableArray *sel = [NSMutableArray array], *unsel = [NSMutableArray array];
     for (NSDictionary *a in raw) {
@@ -397,7 +424,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.12：修 v3.11 编译失败 shortcut 参数必须可选（改 SystemShortcut? 可选、解包后原样透传直跳，未选显示长按编辑提示），功能同 v3.11：新增「快捷直跳」小组件（iOS 27），桌面添加后选淘宝等应用，点按直达不回 App，一个实例一个应用；五列网格照旧。版本 3.12";
+    return @"v3.13：新增 10 条预设（文件/邮箱/备忘录/淘宝/京东/记账/sg/快捷指令/alook/抖音，绿色 + 添加）；转跳无感化——点小组件 scheme 动作时不再先建列表界面，拿到目标立刻跳，界面推迟到确认不是转跳才建，启动底色跟随深浅色。系统启动快照不透明，纯透明做不到，仍可能有一瞬同色底。版本 3.13";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -486,8 +513,16 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 @end
 
-// 启动图同色（与 UILaunchScreen 的 LaunchColor 一致）：透明窗会被系统渲染成黑，
-// 转跳闪的那一下必须是这个浅色，和淘宝等目标 App 的白启动页衔接才不黑。
+// v3.13 转跳无感化：上一版冷启动转跳先 buildUI 建整个列表
+// （ListVC viewDidLoad 读存档+保存+开同步口+刷小组件）再 makeKeyAndVisible，
+// 界面必然露一帧且拖慢 openURL；热启动也露列表，sceneDidBecomeActive
+// 还先 PinSyncForeground 刷小组件才补跳。这版：拿到目标立刻 openURL，
+// 不建 UI、不亮窗口、不读存档/不刷小组件，全部推迟到确认不是转跳
+// （手动打开/转跳回来/打不开）才 buildUI。热启动 UI 已建时先同步盖
+// 一层同色底再跳，列表不露。底色跟随深浅色（浅白/深黑，与
+// UILaunchScreen 的 LaunchColor 双值一致）：纯透明做不到——系统启动
+// 快照不透明，v1.4 透明窗实证被渲染成黑闪、v1.5 浅色成白闪；
+// 跟随深浅色是三者里最不显眼的，但仍可能有一瞬同色底，不承诺完全无感。
 static UIColor *LaunchColor(void) { return CNCNCanvas(); }
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
@@ -516,16 +551,28 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
     config.delegateClass = NSClassFromString(@"SceneDelegate");
     return config;
 }
+// 只在确认不是转跳时调用：建列表 + 亮窗口。转跳路径永不走这里，
+// 冷启动转跳连窗口都不 makeKeyAndVisible，系统只剩启动同色底一瞬。
 - (void)buildUI {
-    if (self.uiBuilt || !self.window) return;
-    self.uiBuilt = YES;
-    ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStylePlain];
-    self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
+    if (!self.window) return;
+    if (!self.uiBuilt) {
+        self.uiBuilt = YES;
+        ListVC *vc = [[ListVC alloc] initWithStyle:UITableViewStylePlain];
+        self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:vc];
+    }
+    [self hideCover];
+    [self.window makeKeyAndVisible];
 }
-// v1.8：不再盖遮罩。v1.5-v1.7 退后台盖浅色遮罩+冷启动空白根视图，
-// 后台快照全是白空页（用户图1）。快照就该是列表界面：UI 常建、退后台不盖，
-// 转跳闪的那一下露列表（URL 小组件点按走这条）。
-- (void)showCover { [self buildUI]; }
+// 热启动转跳：UI 已建、窗口已亮，先同步盖同色底（无动画）再 openURL，
+// 列表一帧不露；冷启动 UI 未建时什么都不盖（窗口本就没亮）。
+- (void)showCover {
+    if (!self.uiBuilt || !self.window.rootViewController.view || self.coverView) return;
+    UIView *v = [[UIView alloc] initWithFrame:self.window.bounds];
+    v.backgroundColor = LaunchColor();
+    v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.window addSubview:v];
+    self.coverView = v;
+}
 - (void)hideCover {
     [self.coverView removeFromSuperview];
     self.coverView = nil;
@@ -549,24 +596,27 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
     } else if (url.scheme.length) {
         target = url;
     }
-    if (!target) { [self buildUI]; [self hideCover]; return; }
+    if (!target) { [self buildUI]; return; }
     self.pendingURL = target;
     self.pendingDate = [NSDate date];
     self.openAttempts = 0;
-    [self showCover];
-    // 不等 active 立刻发起转跳（等 didBecomeActive 是 v1.4 黑一下停顿的主因）；
-    // 太早被系统拒了，didBecomeActive 时再补一次
+    [self showCover]; // 热启动盖底；冷启动无 UI 可盖、窗口未亮
+    // 不等 active、不建 UI 立刻发起转跳；太早被系统拒了，
+    // didBecomeActive 时再补一次（那时也不先刷小组件/读存档）
     [self openPending];
 }
 - (void)handleDidBecomeActive {
     // pending 超过 3 秒说明是上次转跳的残留（手动打开 App），丢掉不乱跳
     if (self.pendingURL && [self.pendingDate timeIntervalSinceNow] < -3) {
         self.pendingURL = nil;
-        [self hideCover];
+        [self buildUI];
+        PinSyncForeground();
         return;
     }
-    if (self.pendingURL) [self openPending];
-    else [self hideCover];
+    if (self.pendingURL) { [self openPending]; return; } // 转跳中：不建 UI、不刷小组件
+    // 非转跳（手动打开/转跳成功后切回来）：这时才建界面+同步
+    [self buildUI];
+    PinSyncForeground();
 }
 - (void)openPending {
     NSURL *u = self.pendingURL;
@@ -581,13 +631,13 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
         if (ws.openAttempts < 2 && st == UIApplicationStateActive) { [ws openPending]; return; }
         if (ws.openAttempts < 2 && st == UIApplicationStateInactive) return;
         ws.pendingURL = nil;
-        // 打不开才建界面弹窗，不让用户对着空页
+        // 打不开才建界面弹窗，不让用户对着空页；等根视图进层级再弹
         [ws buildUI];
-        [ws hideCover];
-        UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:[NSString stringWithFormat:@"%@ 没有对应的 App，或 scheme 写错了", u.absoluteString] preferredStyle:UIAlertControllerStyleAlert];
-        [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
-        UIViewController *root = ws.window.rootViewController;
-        [root presentViewController:ac animated:YES completion:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIAlertController *ac = [UIAlertController alertControllerWithTitle:@"打不开" message:[NSString stringWithFormat:@"%@ 没有对应的 App，或 scheme 写错了", u.absoluteString] preferredStyle:UIAlertControllerStyleAlert];
+            [ac addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+            [ws.window.rootViewController presentViewController:ac animated:YES completion:nil];
+        });
     }];
 }
 @end
@@ -602,16 +652,18 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
     AppDelegate *ad = [self appDelegate];
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
     self.window.backgroundColor = LaunchColor();
+    // 最小空根视图：只给窗口一个同色底，不建列表、不读存档
+    UIViewController *plain = [[UIViewController alloc] init];
+    plain.view.backgroundColor = LaunchColor();
+    self.window.rootViewController = plain;
     ad.window = self.window;
     NSURL *u = options.URLContexts.anyObject.URL;
     if (u) {
-        // 冷启动转跳：先建列表界面（后台快照显示列表，不再白屏），再立即转跳
-        [ad buildUI];
+        // 冷启动转跳：不 buildUI、不 makeKeyAndVisible，拿到目标立刻跳；
+        // 跳成/跳不成/切回来时由 handleDidBecomeActive/openPending 决定建界面
         [ad handleJumpURL:u];
-        [self.window makeKeyAndVisible];
     } else {
         [ad buildUI];
-        [self.window makeKeyAndVisible];
     }
 }
 // 小组件点按热启动：URL 经 scene 通道送达（冷启动走 willConnect 的 URLContexts）
@@ -619,8 +671,10 @@ static UIColor *LaunchColor(void) { return CNCNCanvas(); }
     NSURL *u = contexts.anyObject.URL;
     if (u) [[self appDelegate] handleJumpURL:u];
 }
-- (void)sceneWillResignActive:(UIScene *)scene { [[self appDelegate] showCover]; }
-- (void)sceneDidBecomeActive:(UIScene *)scene { PinSyncForeground(); [[self appDelegate] handleDidBecomeActive]; }
+// 退后台什么都不做：不建 UI、不盖遮罩（快照保持原样，手动切回不白屏）
+- (void)sceneWillResignActive:(UIScene *)scene {}
+// 同步刷小组件已挪进 handleDidBecomeActive 的非转跳分支，转跳时不抢跑
+- (void)sceneDidBecomeActive:(UIScene *)scene { [[self appDelegate] handleDidBecomeActive]; }
 @end
 int main(int argc, char *argv[]) {
     @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass([AppDelegate class])); }
