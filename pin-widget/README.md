@@ -1,4 +1,4 @@
-# 快捷跳转 v3.7
+# 快捷跳转 v3.8
 
 照 Pin 样式的小组件 URL 跳转：主 App 编辑动作（名称/URL Scheme/图标/颜色），桌面小组件图标网格点按跳转。
 
@@ -7,7 +7,7 @@
 - 默认动作：微信/支付宝/扫一扫/淘宝/抖音/小红书/设置/相机
 - 小组件小 4 个（2 列）、中 10 个（5 列）、大 20 个（5 列），图标 38pt
 - 「快捷跳转」小组件点按走 Link 转跳 pinwidget://（自定义 scheme 深链，闪浅色页一下）；v1.6 新增 iOS 27「快捷直跳」小组件：RunSystemShortcutIntent 系统直跳不闪，长按编辑小组件亲自选 App/快捷指令（系统限制，主 App 列表不能自动同步、图标显示名称）；v1.7 修 iOS 27 SDK 强制 UIScene 生命周期（v1.6 启动闪退）
-- 软件内显示版本 3.7
+- 软件内显示版本 3.8
 - 构建：GitHub Actions xcode-27 runner 跑 build-mac.sh（直跳 appex 生成 App Intents 元数据）
 
 - v1.8：后台快照改显示列表（去遮罩/空白根视图）；自定义图标改 36pt 圆角小图标+小组件预览网格（照启动器样式）；直跳小组件排第一并标注推荐，旧 URL 小组件标注会闪
@@ -41,3 +41,5 @@
 - v3.6：直跳分流+仓库预设——桌面 WidgetKit 自定义 scheme（微信/淘宝等）系统只交宿主 App 转跳，无直达通道（真直跳只有 iOS 17 以下 Today 负一屏、iOS 27 系统快捷方式选择但配置传不进已删）；http/https 改 iOS 18+ OpenURLIntent 直开 Safari/对应 App 不回主 App。预设用户仓库 lu2412/repo links.js 网址 12 条（我的源仓库/跳转Sileo/Cloudflare/节点后台/我的cf机场/Hnekoc/kitty机场/短信接码/App Store图标/大师兄影视/我的导航站/我的越狱源），默认未添加、列表绿色 + 添加，只补一次删后不重冒
 
 - v3.7：再攻 iOS 27 直跳（用户令「想想办法」，桌面直达淘宝）——前四版失败形态全与官方示例不同（数组/可选槽位/抽值进自有 entry/同 appex 部署 14）。这版单独一个 iOS 27 appex（com.donk.pinwidget.direct，部署 27，URL 网格 appex 保持 14），照官方原形：单个非可选 @Parameter SystemShortcut、entry.configuration.shortcut 直透传给 RunSystemShortcutIntent、promptsForUserConfiguration 添加时先选应用；元数据 appintentsmetadataprocessor 带 --bundle-identifier+部署 27 生成进直跳 appex 并校验 shortcut 参数提取到。一个实例直达一个应用（淘宝），多个应用添加多个实例。五列网格/Today/https 直开照旧。未真机验：添加「快捷直跳」选淘宝后显示名称、点按直达淘宝不回主 App
+
+- v3.8：修 v3.7 编译失败——元数据生成回退手写 swiftc -emit-const-values，出 2 字节空数组，appintentsmetadataprocessor 报 Extracted no relevant symbols（v1.6 已实证此路不通）。恢复 flowflow 配方：直跳源码装进 SPM 包用 xcodebuild 编一遍，从 DerivedData 收割 Xcode 生成的 .swiftconstvalues 再喂 processor，校验意图与 shortcut 参数都在。功能同 v3.7，未真机验

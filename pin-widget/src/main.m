@@ -397,7 +397,7 @@ static UIImage *PinIconImage(NSDictionary *a, CGFloat size) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"v3.7：新增「快捷直跳」小组件（iOS 27），桌面添加后选淘宝等应用，点按直达不回 App，一个实例一个应用；五列网格照旧。版本 3.7";
+    return @"v3.8：新增「快捷直跳」小组件（iOS 27），桌面添加后选淘宝等应用，点按直达不回 App，一个实例一个应用；五列网格照旧。版本 3.8";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];

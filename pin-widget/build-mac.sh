@@ -31,42 +31,68 @@ xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc 
   -Xlinker -e -Xlinker _NSExtensionMain
 cp today/Info.plist Payload/PinWidget.app/PlugIns/PinTodayExtension.appex/Info.plist
 
-# v3.7 iOS 27 直跳单独 appex（部署目标 27，与 URL 网格 appex 的 14 分开）：
+# v3.8 iOS 27 直跳单独 appex（部署目标 27，与 URL 网格 appex 的 14 分开）：
 # 官方原形单个非可选 SystemShortcut 参数，entry.configuration 直透传。
-# 编译同时 emit const values，再用 appintentsmetadataprocessor 生成
-# Metadata.appintents 进本 appex——系统从元数据解析配置意图，
-# 缺了/错了就选了传不进（v2.7-v3.1 无内容）。参数照 Xcode 真实调用：
-# 带 --bundle-identifier、部署目标 27、deployment-aware。
+# 元数据生成照 v1.6-v3.1 实证的 flowflow 配方：手写 swiftc
+# -emit-const-values -const-gather-protocols-file 出来只有 2 字节空数组，
+# processor 报 Extracted no relevant symbols（v3.7 就栽在这，v1.6 已实证）；
+# 必须把同模块源码装进 SPM 包用 xcodebuild 编一遍，从 DerivedData 收割
+# Xcode 自己生成的 .swiftconstvalues，再喂 appintentsmetadataprocessor。
 # 生成后校验提取到 DirectWidgetConfigurationIntent 与 shortcut 参数，
 # 缺了当场构建失败、不发空包。
 DIRECT_APPEX=Payload/PinWidget.app/PlugIns/PinDirectExtension.appex
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios27.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinDirectExtension \
-  -emit-const-values -emit-const-values-path /tmp/pindirect.swiftconstvalues \
-  -Xfrontend -const-gather-protocols-file -Xfrontend tools/const-protocols.json \
   -Xlinker -e -Xlinker _NSExtensionMain \
   direct/DirectWidget.swift -o $DIRECT_APPEX/PinDirectExtension
 cp direct/Info.plist $DIRECT_APPEX/Info.plist
-printf '%s\n' "$PWD/direct/DirectWidget.swift" > /tmp/pindirect-sources.txt
-printf '%s\n' "/tmp/pindirect.swiftconstvalues" > /tmp/pindirect-constvals.txt
+CONST_DIR=$(mktemp -d /tmp/pindirect-const.XXXXXX)
+mkdir -p "$CONST_DIR/pkg/Sources/PinDirectExtension"
+cp direct/DirectWidget.swift "$CONST_DIR/pkg/Sources/PinDirectExtension/"
+cat > "$CONST_DIR/pkg/Package.swift" <<'EOF'
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(
+    name: "PinDirectExtension",
+    platforms: [.iOS("27.0")],
+    products: [.library(name: "PinDirectExtension", targets: ["PinDirectExtension"])],
+    targets: [.target(name: "PinDirectExtension", path: "Sources/PinDirectExtension")]
+)
+EOF
+(cd "$CONST_DIR/pkg" && xcodebuild -quiet \
+  -scheme PinDirectExtension \
+  -configuration Release \
+  -destination generic/platform=iOS \
+  -derivedDataPath "$CONST_DIR/derived" \
+  CODE_SIGNING_ALLOWED=NO \
+  build)
+find "$CONST_DIR/derived/Build/Intermediates.noindex" -name '*.swiftconstvalues' \
+  -path '*PinDirectExtension*' > "$CONST_DIR/constvals.txt"
+echo "swiftconstvalues:"; cat "$CONST_DIR/constvals.txt"
+test -s "$CONST_DIR/constvals.txt"
+while IFS= read -r f; do ls -la "$f"; test "$(wc -c < "$f")" -gt 2; done < "$CONST_DIR/constvals.txt"
+grep -a -q DirectWidgetConfigurationIntent $(cat "$CONST_DIR/constvals.txt")
 TOOLCHAIN_DIR="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain"
 XCODE_BUILD=$(xcodebuild -version | awk '/Build version/ {print $3}')
-xcrun appintentsmetadataprocessor \
+printf '%s\n' "$PWD/direct/DirectWidget.swift" > "$CONST_DIR/sources.txt"
+OUT=$(xcrun appintentsmetadataprocessor \
+  --output "$DIRECT_APPEX" \
   --toolchain-dir "$TOOLCHAIN_DIR" \
   --module-name PinDirectExtension \
   --sdk-root "$SDK" \
   --xcode-version "$XCODE_BUILD" \
   --platform-family iOS \
   --deployment-target 27.0 \
-  --bundle-identifier com.donk.pinwidget.direct \
-  --output "$DIRECT_APPEX/Metadata.appintents" \
   --target-triple arm64-apple-ios27.0 \
-  --binary-file "$DIRECT_APPEX/PinDirectExtension" \
-  --source-file-list /tmp/pindirect-sources.txt \
-  --swift-const-vals-list /tmp/pindirect-constvals.txt \
-  --force --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization
+  --source-file-list "$CONST_DIR/sources.txt" \
+  --swift-const-vals-list "$CONST_DIR/constvals.txt" \
+  --compile-time-extraction 2>&1) || { echo "$OUT"; exit 1; }
+echo "$OUT"
+if echo "$OUT" | grep -qE "error:|skipping writing output|Extracted no relevant"; then
+  echo "processor 未提取到意图"; exit 1
+fi
 test -f "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
-grep -q DirectWidgetConfigurationIntent "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
-grep -q shortcut "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
+grep -a -q DirectWidgetConfigurationIntent "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
+grep -a -q shortcut "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
 echo "Direct widget App Intents metadata extracted (intent + shortcut parameter)"
 
 cp src/Info.plist Payload/PinWidget.app/Info.plist

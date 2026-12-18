@@ -2,7 +2,7 @@ import WidgetKit
 import SwiftUI
 import AppIntents
 
-// v3.7 再攻 iOS 27 直跳（用户令「想想办法」）：桌面直达淘宝不经主 App。
+// v3.8 再攻 iOS 27 直跳（用户令「想想办法」）：桌面直达淘宝不经主 App。
 // 前四版（v2.7-v3.1）失败形态全与官方示例不同：数组参数、20 个可选槽位、
 // 把 SystemShortcut 抽进自有 entry 数组、与 URL 小组件同 appex 部署 14。
 // 这版照官方 RunSystemShortcutIntent 示例原样：
