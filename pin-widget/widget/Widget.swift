@@ -21,7 +21,7 @@ struct Provider: TimelineProvider {
 // v1.3：点按 AppIntent 交系统 OpenURLIntent 执行，不再经主 App 转跳（不闪主 App）。
 // https 走系统 OpenURLIntent（iOS 18+）；自定义 scheme 系统文档只认 universal link，
 // perform 里动态调 LSApplicationWorkspace 直接开目标 App（自签自用，非上架包）。
-@available(iOS 17.0, *)
+@available(iOS 18.0, *)
 struct OpenTargetIntent: AppIntent {
     static var title: LocalizedStringResource = "打开目标"
     static var isDiscoverable: Bool = false
@@ -29,7 +29,6 @@ struct OpenTargetIntent: AppIntent {
     @Parameter(title: "URL") var target: String
     init() { target = "" }
     init(target: String) { self.target = target }
-    @available(iOS 18.0, *)
     func perform() async throws -> some IntentResult & OpensIntent {
         // v1.3: LSApplicationWorkspace 在扩展沙盒被拦（真机实证没反应）。
         // 改把 OpenURLIntent 交回系统执行，自定义 scheme 也走这条。
