@@ -78,3 +78,6 @@
 - v3.28：修直跳网格编辑页选了抖音桌面仍没图标（用户实证）——逐项 diff hmatt1/ios-shortcut-launcher-widget：①部署目标其主 App+扩展均 27.0，我们扩展二进制 minos14+AppIntents 弱链接、元数据却 deployment27/triple ios27 生成，编辑页能选（元数据被读）但配置传不进 timeline，是真因；②其 AppIntents 强链接，我们弱链接；③其无 promptsForUserConfiguration，我们有；④其 timeline .never，我们 30 分钟；⑤其 placeholder 带示例（靠系统遮罩），我们空 placeholder；⑥其单 Widget @main，我们 WidgetBundle 三款；⑦其意图多 preset/position 参数，我们只有 shortcuts 数组；⑧entitlements 两边都只有 App Group 一致。修：小组件扩展升部署 27 强链接 AppIntents 与元数据一致、去 prompts、timeline .never、新 kind PinWidgetDirectGridV328。URL 网格代码不动（iOS27 照常；16.5 桌面小组件不再加载，负一屏 Today 照旧，主 App 保持 14 可装）。未真机验
 
 - v3.29：v3.28 桌面两直跳仍空白占位、图标网格正常。剩余 diff 主 App 部署 14 vs hmatt1 主 App+扩展均 27。主 App 升部署 27（clang target/actool/MinimumOSVersion），WidgetBundle 三款保留不丢图标网格（单 Widget 会丢可用款，先不走），新 kind PinWidgetDirectGridV329。代价：16.5 整包装不了主 App，Today 代码保留但随包不可装；主力机 27 不受影响。未真机验
+
+## v3.30 build51
+直跳去除（用户令，v3.29 仍不行）：删直跳网格+快捷直跳注册与意图代码（direct/ 整目录删），主 App 与扩展部署恢复 14，16.5 可装，桌面图标网格+负一屏 Today 照旧，只留图标网格。同步/转跳/UI/列数未动。未真机验。

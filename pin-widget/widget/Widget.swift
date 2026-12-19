@@ -216,13 +216,6 @@ struct PinWidget: Widget {
 struct PinWidgetBundle: WidgetBundle {
     var body: some Widget {
         PinWidget()
-        // v3.25 直跳并入本扩展（部署 14，iOS 27 才注册直跳两款）：
-        // 单独 iOS 27 appex 自 v3.7 起从未在小组件库出现（用户照片实证
-        // 只有图标网格三尺寸），且签名工具易去掉不在描述文件里的 appex；
-        // 并入已被系统认的 URL 小组件扩展，低版本只显图标网格。
-        if #available(iOS 27.0, *) {
-            DirectWidget()
-            DirectGridWidget()
-        }
+        // v3.30 直跳去除（用户令，v3.29 仍不行），只留图标网格
     }
 }
