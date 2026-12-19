@@ -6,10 +6,12 @@ xcodebuild -version
 echo "SDK: $SDK"
 rm -rf Payload
 mkdir -p Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex Payload/PinWidget.app/PlugIns/PinTodayExtension.appex
+# v3.29 主 App 部署升 27 对齐 hmatt1（主 App+扩展均 27）；代价 16.5 整包
+# 装不了（Today 代码保留但随包不可装）。WidgetBundle 三款保留，图标网格不丢。
 # 主 App：纯 ObjC（v3.17 去 Swift 瘦身启动）。WidgetCenter 刷新改
 # main.m 里 dlopen WidgetKit 直调 Swift ABI 符号，只在 reload 时加载；
 # 主二进制只链 UIKit/Foundation，冷启动不加载 Swift 运行时。
-xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc -O2 \
+xcrun -sdk iphoneos clang -target arm64-apple-ios27.0 -isysroot $SDK -fobjc-arc -O2 \
   -Wl,-dead_strip \
   src/main.m -o Payload/PinWidget.app/PinWidget \
   -framework UIKit -framework Foundation
@@ -118,7 +120,7 @@ grep -a -q shortcuts "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
 echo "Direct widget App Intents metadata extracted (single + grid array intents)"
 
 cp src/Info.plist Payload/PinWidget.app/Info.plist
-xcrun actool src/Assets.xcassets --compile Payload/PinWidget.app --platform iphoneos --minimum-deployment-target 14.0 --output-partial-info-plist /tmp/pinwidget-asset-info.plist
+xcrun actool src/Assets.xcassets --compile Payload/PinWidget.app --platform iphoneos --minimum-deployment-target 27.0 --output-partial-info-plist /tmp/pinwidget-asset-info.plist
 python3 tools/make_icon.py Payload/PinWidget.app
 cp widget/Info.plist Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Info.plist
 # v2.3 entitlements 随包：签名工具若不读包内已签权限，用户可从 .app 里取出
@@ -142,7 +144,7 @@ codesign -d --entitlements :- Payload/PinWidget.app/PlugIns/PinTodayExtension.ap
 echo "App Group entitlements embedded (app + widget appex + today appex)"
 # v3.25 appex 结构核查：小组件扩展须含直跳两款 kind+元数据、无单独直跳 appex
 test ! -d Payload/PinWidget.app/PlugIns/PinDirectExtension.appex
-strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectGridV328
+strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectGridV329
 strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectV37
 test -f Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
 grep -q com.apple.widgetkit-extension Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Info.plist

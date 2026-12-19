@@ -235,7 +235,7 @@ struct DirectGridView: View {
 struct DirectGridWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
-            kind: "PinWidgetDirectGridV328",
+            kind: "PinWidgetDirectGridV329",
             intent: DirectGridConfigurationIntent.self,
             provider: DirectGridProvider()
         ) { entry in
