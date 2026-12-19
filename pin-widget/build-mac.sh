@@ -5,7 +5,7 @@ SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 xcodebuild -version
 echo "SDK: $SDK"
 rm -rf Payload
-mkdir -p Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex Payload/PinWidget.app/PlugIns/PinTodayExtension.appex Payload/PinWidget.app/PlugIns/PinDirectExtension.appex
+mkdir -p Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex Payload/PinWidget.app/PlugIns/PinTodayExtension.appex
 # 主 App：纯 ObjC（v3.17 去 Swift 瘦身启动）。WidgetCenter 刷新改
 # main.m 里 dlopen WidgetKit 直调 Swift ABI 符号，只在 reload 时加载；
 # 主二进制只链 UIKit/Foundation，冷启动不加载 Swift 运行时。
@@ -22,7 +22,7 @@ ls -l Payload/PinWidget.app/PinWidget
 # 不再生成 Metadata.appintents（直跳整段删除）
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
-  src/Shared.swift widget/Widget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension \
+  src/Shared.swift widget/Widget.swift direct/DirectWidget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension \
   -Xlinker -weak_framework -Xlinker AppIntents -framework WidgetKit -framework SwiftUI
 
 # v3.3 老式 Today 小组件（PIN 同款）：负一屏活视图，点按 extensionContext
@@ -48,28 +48,28 @@ cp today/Info.plist Payload/PinWidget.app/PlugIns/PinTodayExtension.appex/Info.p
 # Xcode 自己生成的 .swiftconstvalues，再喂 appintentsmetadataprocessor。
 # 生成后校验提取到 DirectWidgetConfigurationIntent 与 shortcut 参数，
 # 缺了当场构建失败、不发空包。
-DIRECT_APPEX=Payload/PinWidget.app/PlugIns/PinDirectExtension.appex
-xcrun -sdk iphoneos swiftc -target arm64-apple-ios27.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinDirectExtension \
-  -Xlinker -e -Xlinker _NSExtensionMain \
-  direct/DirectWidget.swift -o $DIRECT_APPEX/PinDirectExtension \
-  -framework AppIntents -framework WidgetKit -framework SwiftUI
-cp direct/Info.plist $DIRECT_APPEX/Info.plist
+# v3.25 直跳并入 URL 小组件扩展：单独 iOS 27 appex（部署 27 > 主 App 14）
+# 自 v3.7 起从未在小组件库出现（用户照片实证只有图标网格），签名工具
+# 还易去掉不在描述文件里的 appex。直跳源码编进 PinWidgetExtension
+# （部署 14、@available iOS 27 守卫、AppIntents 弱链接），元数据生成进
+# 同一 appex，bundle id 用小组件的 com.donk.pinwidget.widget。
+DIRECT_APPEX=Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex
 CONST_DIR=$(mktemp -d /tmp/pindirect-const.XXXXXX)
-mkdir -p "$CONST_DIR/pkg/Sources/PinDirectExtension"
-cp direct/DirectWidget.swift "$CONST_DIR/pkg/Sources/PinDirectExtension/"
+mkdir -p "$CONST_DIR/pkg/Sources/PinWidgetExtension"
+cp direct/DirectWidget.swift "$CONST_DIR/pkg/Sources/PinWidgetExtension/"
 cat > "$CONST_DIR/pkg/Package.swift" <<'EOF'
 // swift-tools-version: 5.9
 import PackageDescription
 let package = Package(
-    name: "PinDirectExtension",
+    name: "PinWidgetExtension",
     platforms: [.iOS("27.0")],
-    products: [.library(name: "PinDirectExtension", targets: ["PinDirectExtension"])],
-    targets: [.target(name: "PinDirectExtension", path: "Sources/PinDirectExtension",
+    products: [.library(name: "PinWidgetExtension", targets: ["PinWidgetExtension"])],
+    targets: [.target(name: "PinWidgetExtension", path: "Sources/PinWidgetExtension",
         linkerSettings: [.linkedFramework("AppIntents"), .linkedFramework("WidgetKit"), .linkedFramework("SwiftUI")])]
 )
 EOF
 (cd "$CONST_DIR/pkg" && xcodebuild -quiet \
-  -scheme PinDirectExtension \
+  -scheme PinWidgetExtension \
   -configuration Release \
   -destination generic/platform=iOS \
   -derivedDataPath "$CONST_DIR/derived" \
@@ -78,7 +78,7 @@ EOF
   SWIFT_VERSION=5.0 \
   build)
 find "$CONST_DIR/derived/Build/Intermediates.noindex" -name '*.swiftconstvalues' \
-  -path '*PinDirectExtension*' > "$CONST_DIR/constvals.txt"
+  -path '*PinWidgetExtension*' > "$CONST_DIR/constvals.txt"
 echo "swiftconstvalues:"; cat "$CONST_DIR/constvals.txt"
 test -s "$CONST_DIR/constvals.txt"
 while IFS= read -r f; do ls -la "$f"; test "$(wc -c < "$f")" -gt 2; done < "$CONST_DIR/constvals.txt"
@@ -89,8 +89,8 @@ printf '%s\n' "$PWD/direct/DirectWidget.swift" > "$CONST_DIR/sources.txt"
 OUT=$(xcrun appintentsmetadataprocessor \
   --output "$DIRECT_APPEX" \
   --toolchain-dir "$TOOLCHAIN_DIR" \
-  --module-name PinDirectExtension \
-  --bundle-identifier com.donk.pinwidget.direct \
+  --module-name PinWidgetExtension \
+  --bundle-identifier com.donk.pinwidget.widget \
   --sdk-root "$SDK" \
   --xcode-version "$XCODE_BUILD" \
   --platform-family iOS \
@@ -121,20 +121,26 @@ cp PinWidget.entitlements Payload/PinWidget.app/PinWidget.entitlements
 cp widget/PinWidgetExtension.entitlements Payload/PinWidget.app/PinWidgetExtension.entitlements
 cp 签名说明.txt Payload/PinWidget.app/签名说明.txt
 printf 'APPL????' > Payload/PinWidget.app/PkgInfo
-chmod +x Payload/PinWidget.app/PinWidget Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension Payload/PinWidget.app/PlugIns/PinTodayExtension.appex/PinTodayExtension Payload/PinWidget.app/PlugIns/PinDirectExtension.appex/PinDirectExtension
+chmod +x Payload/PinWidget.app/PinWidget Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension Payload/PinWidget.app/PlugIns/PinTodayExtension.appex/PinTodayExtension
 # v2.1 App Group：旧构建从没把 entitlements 签进包，IPA 里根本没有权限，
 # 签名工具无从保留（用户有证书权限也被去掉）。现在 ad-hoc 签名把
 # group.com.donk.pinwidget 分别签进主 App 与小组件扩展，签名工具保留
 # entitlements 重签即可生效；签完回读校验，丢了当场失败不发包。
 codesign --force --sign - --entitlements widget/PinWidgetExtension.entitlements Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex
 codesign --force --sign - --entitlements widget/PinWidgetExtension.entitlements Payload/PinWidget.app/PlugIns/PinTodayExtension.appex
-codesign --force --sign - --entitlements widget/PinWidgetExtension.entitlements Payload/PinWidget.app/PlugIns/PinDirectExtension.appex
 codesign --force --sign - --entitlements PinWidget.entitlements Payload/PinWidget.app
 codesign -d --entitlements :- Payload/PinWidget.app 2>/dev/null | grep -q group.com.donk.pinwidget
 codesign -d --entitlements :- Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex 2>/dev/null | grep -q group.com.donk.pinwidget
 codesign -d --entitlements :- Payload/PinWidget.app/PlugIns/PinTodayExtension.appex 2>/dev/null | grep -q group.com.donk.pinwidget
-codesign -d --entitlements :- Payload/PinWidget.app/PlugIns/PinDirectExtension.appex 2>/dev/null | grep -q group.com.donk.pinwidget
-echo "App Group entitlements embedded (app + widget appex + today appex + direct appex)" 
+echo "App Group entitlements embedded (app + widget appex + today appex)"
+# v3.25 appex 结构核查：小组件扩展须含直跳两款 kind+元数据、无单独直跳 appex
+test ! -d Payload/PinWidget.app/PlugIns/PinDirectExtension.appex
+strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectGridV324
+strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectV37
+test -f Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
+grep -q com.apple.widgetkit-extension Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Info.plist
+grep -q com.donk.pinwidget.widget Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Info.plist
+echo "appex structure ok: direct kinds in widget extension"
 rm -f PinWidget.ipa
 zip -qr PinWidget.ipa Payload
 ls -lh PinWidget.ipa

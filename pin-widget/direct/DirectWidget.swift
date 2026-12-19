@@ -1,7 +1,7 @@
 // v3.24 数组网格直跳（用户令试）：学 hmatt1/ios-shortcut-launcher-widget
 // 方法不抄代码（MIT，出处见 README）：可选数组 [SystemShortcut]? 多选、
 // entry 直接持 configuration、逐格 Button(RunSystemShortcutIntent)；
-// 意图文件只在本直跳扩展，主 App 无第二份（第二份会破坏点按）。
+// 意图文件只在小组件扩展（v3.25 并入 PinWidgetExtension），主 App 无第二份。
 // 新 kind PinWidgetDirectGridV324 防旧位死位；旧单个快捷直跳保留并存。
 // 列数读 App Group 信封 columns 跟 pin_columns 同步，读不到默认五列。
 import AppIntents
@@ -223,11 +223,3 @@ struct DirectGridWidget: Widget {
     }
 }
 
-@available(iOS 27.0, *)
-@main
-struct PinDirectBundle: WidgetBundle {
-    var body: some Widget {
-        DirectWidget()
-        DirectGridWidget()
-    }
-}

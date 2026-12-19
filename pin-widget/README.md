@@ -1,3 +1,4 @@
+- v3.25 直跳并入小组件扩展：用户照片实证小组件库只有图标网格三尺寸、没有直跳网格/快捷直跳——单独 iOS 27 appex（部署 27>主 App 14）自 v3.7 起从未被系统认，签名工具还易去掉不在描述文件里的 appex。改直跳源码编进已被系统认的 PinWidgetExtension（部署 14、@available iOS 27 守卫、AppIntents 弱链接），元数据生成进同一 appex（bundle id com.donk.pinwidget.widget），删单独直跳 appex；构建加 appex 结构核查（两 kind+元数据在小组件扩展、无单独直跳 appex）。签时须全签扩展（PlugIns 两个 appex 都签、保留 entitlements）。未真机验库里出现直跳网格、选后有内容、点按直达。
 - v3.24 数组网格直跳：学 hmatt1/ios-shortcut-launcher-widget（MIT，学方法不抄代码）可选数组 [SystemShortcut]? 多选、entry 直持 configuration、逐格 Button(RunSystemShortcutIntent)，意图只在直跳扩展主 App 无第二份；新 kind PinWidgetDirectGridV324「直跳网格」，旧单个「快捷直跳」保留；列数读信封 columns 跟 pin_columns 同步、读不到默认五列；小/中两行大四行。添加：小组件库选「直跳网格」，编辑里多选应用排序。未真机验选后有内容、点按直达。
 - v3.23 顶部预览默认五列与小组件同尺寸，列数 3-6 可调并随信封同步 Widget/Today，改后立刻 reload；上下圆角卡片。未真机验。
 - v3.22 顶部已添加框：四列图标网格+名称，添加后下方不再显示、移除后回到下方；下方只显示未添加（绿色+添加）；上方常规不显红减号，长按进编辑显减号点按移除，编辑态长按拖动排序。诊断数字去掉照旧。未真机验。
