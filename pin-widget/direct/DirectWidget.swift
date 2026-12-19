@@ -1,4 +1,11 @@
+// v3.24 数组网格直跳（用户令试）：学 hmatt1/ios-shortcut-launcher-widget
+// 方法不抄代码（MIT，出处见 README）：可选数组 [SystemShortcut]? 多选、
+// entry 直接持 configuration、逐格 Button(RunSystemShortcutIntent)；
+// 意图文件只在本直跳扩展，主 App 无第二份（第二份会破坏点按）。
+// 新 kind PinWidgetDirectGridV324 防旧位死位；旧单个快捷直跳保留并存。
+// 列数读 App Group 信封 columns 跟 pin_columns 同步，读不到默认五列。
 import AppIntents
+import Foundation
 import SwiftUI
 import WidgetKit
 
@@ -105,10 +112,122 @@ struct DirectWidget: Widget {
     }
 }
 
+
+// MARK: - v3.24 数组网格直跳
+
+@available(iOS 27.0, *)
+struct DirectGridConfigurationIntent: AppIntent, WidgetConfigurationIntent {
+    static var title: LocalizedStringResource { "直跳网格" }
+    static var description: IntentDescription { "多选应用，点按直达" }
+
+    @Parameter(title: "应用")
+    var shortcuts: [SystemShortcut]?
+}
+
+@available(iOS 27.0, *)
+struct DirectGridEntry: TimelineEntry {
+    let date: Date
+    let configuration: DirectGridConfigurationIntent
+    let columns: Int
+}
+
+@available(iOS 27.0, *)
+func pinDirectColumns() -> Int {
+    // 列数跟主 App pin_columns 同步：信封 columns（group defaults/容器文件）
+    let group = "group.com.donk.pinwidget"
+    var datas: [Data] = []
+    if let d = UserDefaults(suiteName: group)?.data(forKey: "pin_actions_v2") { datas.append(d) }
+    if let c = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
+       let d = try? Data(contentsOf: c.appendingPathComponent("pin_actions_v2.json")) { datas.append(d) }
+    for d in datas {
+        if let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let n = (o["columns"] as? NSNumber)?.intValue, n > 0 {
+            return min(6, max(3, n))
+        }
+    }
+    return 5
+}
+
+@available(iOS 27.0, *)
+struct DirectGridProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> DirectGridEntry {
+        DirectGridEntry(date: Date(), configuration: DirectGridConfigurationIntent(), columns: 5)
+    }
+    func snapshot(for configuration: DirectGridConfigurationIntent, in context: Context) async -> DirectGridEntry {
+        DirectGridEntry(date: Date(), configuration: configuration, columns: pinDirectColumns())
+    }
+    func timeline(for configuration: DirectGridConfigurationIntent, in context: Context) async -> Timeline<DirectGridEntry> {
+        let entry = DirectGridEntry(date: Date(), configuration: configuration, columns: pinDirectColumns())
+        return Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(1800)))
+    }
+}
+
+@available(iOS 27.0, *)
+struct DirectGridView: View {
+    let entry: DirectGridEntry
+    @Environment(\.widgetFamily) var family
+
+    private var rows: Int { family == .systemLarge ? 4 : 2 }
+
+    var body: some View {
+        let list = Array((entry.configuration.shortcuts ?? []).prefix(entry.columns * rows))
+        if list.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundColor(.orange)
+                Text("长按选应用")
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .containerBackground(Color(.systemBackground), for: .widget)
+        } else {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: entry.columns), spacing: 12) {
+                ForEach(Array(list.enumerated()), id: \.offset) { _, shortcut in
+                    Button(intent: RunSystemShortcutIntent(shortcut: shortcut)) {
+                        VStack(spacing: 4) {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 22, weight: .bold))
+                                .foregroundColor(.orange)
+                                .frame(width: 44, height: 44)
+                            Text(shortcut.displayRepresentation.title)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .lineLimit(1)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .containerBackground(Color(.systemBackground), for: .widget)
+        }
+    }
+}
+
+@available(iOS 27.0, *)
+struct DirectGridWidget: Widget {
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(
+            kind: "PinWidgetDirectGridV324",
+            intent: DirectGridConfigurationIntent.self,
+            provider: DirectGridProvider()
+        ) { entry in
+            DirectGridView(entry: entry)
+        }
+        .configurationDisplayName("直跳网格")
+        .description("多选应用，点按直达")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .promptsForUserConfiguration()
+    }
+}
+
 @available(iOS 27.0, *)
 @main
 struct PinDirectBundle: WidgetBundle {
     var body: some Widget {
         DirectWidget()
+        DirectGridWidget()
     }
 }

@@ -106,7 +106,9 @@ fi
 test -f "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
 grep -a -q DirectWidgetConfigurationIntent "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
 grep -a -q shortcut "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
-echo "Direct widget App Intents metadata extracted (intent + shortcut parameter)"
+grep -a -q DirectGridConfigurationIntent "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
+grep -a -q shortcuts "$DIRECT_APPEX/Metadata.appintents/extract.actionsdata"
+echo "Direct widget App Intents metadata extracted (single + grid array intents)"
 
 cp src/Info.plist Payload/PinWidget.app/Info.plist
 xcrun actool src/Assets.xcassets --compile Payload/PinWidget.app --platform iphoneos --minimum-deployment-target 14.0 --output-partial-info-plist /tmp/pinwidget-asset-info.plist
