@@ -20,10 +20,17 @@ fi
 ls -l Payload/PinWidget.app/PinWidget
 # v3.2 恢复 URL 小组件：扩展部署目标回 14，无 App Intents，
 # 不再生成 Metadata.appintents（直跳整段删除）
-xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
+# v3.28 对齐 hmatt1/ios-shortcut-launcher-widget：其主 App 与小组件扩展
+# 部署目标均为 27.0、AppIntents 强链接、Xcode 生成元数据 deployment 27。
+# 我们 v3.25-v3.27 扩展二进制 minos14+AppIntents 弱链接，元数据却按
+# deployment27/triple ios27 生成——编辑页能选抖音（元数据被读到）但
+# 配置传不进 timeline（桌面空），部署目标不一致是真因。扩展升 27
+# 强链接与元数据一致；URL 网格代码不动（iOS27 照常，16.5 桌面小组件
+# 不再加载、负一屏 Today 照旧）。主 App 保持 14 可装。
+xcrun -sdk iphoneos swiftc -target arm64-apple-ios27.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
   src/Shared.swift widget/Widget.swift direct/DirectWidget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension \
-  -Xlinker -weak_framework -Xlinker AppIntents -framework WidgetKit -framework SwiftUI
+  -framework AppIntents -framework WidgetKit -framework SwiftUI
 
 # v3.3 老式 Today 小组件（PIN 同款）：负一屏活视图，点按 extensionContext
 # 直接 openURL 跳别的 App 不回主 App；iOS 18+ 系统已移除老式 Today，
@@ -135,7 +142,7 @@ codesign -d --entitlements :- Payload/PinWidget.app/PlugIns/PinTodayExtension.ap
 echo "App Group entitlements embedded (app + widget appex + today appex)"
 # v3.25 appex 结构核查：小组件扩展须含直跳两款 kind+元数据、无单独直跳 appex
 test ! -d Payload/PinWidget.app/PlugIns/PinDirectExtension.appex
-strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectGridV327
+strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectGridV328
 strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectV37
 test -f Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
 grep -q com.apple.widgetkit-extension Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Info.plist

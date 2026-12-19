@@ -108,7 +108,6 @@ struct DirectWidget: Widget {
         .configurationDisplayName("快捷直跳")
         .description("直达所选应用")
         .supportedFamilies([.systemSmall, .systemMedium])
-        .promptsForUserConfiguration()
     }
 }
 
@@ -165,10 +164,9 @@ struct DirectGridProvider: AppIntentTimelineProvider {
         return DirectGridEntry(date: Date(), configuration: configuration, columns: pinDirectColumns(), sample: sample)
     }
     func timeline(for configuration: DirectGridConfigurationIntent, in context: Context) async -> Timeline<DirectGridEntry> {
-        // v3.27：.never 时桌面卡在 placeholder/预览快照不换真 entry
-        // （示例上桌面、选了不显示），改 30 分钟兜底重拉，同单个直跳
+        // v3.28 对齐 hmatt1：timeline .never，配置变更系统自拉
         let entry = DirectGridEntry(date: Date(), configuration: configuration, columns: pinDirectColumns())
-        return Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(1800)))
+        return Timeline(entries: [entry], policy: .never)
     }
 }
 
@@ -237,7 +235,7 @@ struct DirectGridView: View {
 struct DirectGridWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
-            kind: "PinWidgetDirectGridV327",
+            kind: "PinWidgetDirectGridV328",
             intent: DirectGridConfigurationIntent.self,
             provider: DirectGridProvider()
         ) { entry in
@@ -246,7 +244,6 @@ struct DirectGridWidget: Widget {
         .configurationDisplayName("直跳网格")
         .description("多选应用，点按直达")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
-        .promptsForUserConfiguration()
     }
 }
 
