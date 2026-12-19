@@ -135,7 +135,7 @@ codesign -d --entitlements :- Payload/PinWidget.app/PlugIns/PinTodayExtension.ap
 echo "App Group entitlements embedded (app + widget appex + today appex)"
 # v3.25 appex 结构核查：小组件扩展须含直跳两款 kind+元数据、无单独直跳 appex
 test ! -d Payload/PinWidget.app/PlugIns/PinDirectExtension.appex
-strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectGridV324
+strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectGridV326
 strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q PinWidgetDirectV37
 test -f Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Metadata.appintents/extract.actionsdata
 grep -q com.apple.widgetkit-extension Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/Info.plist

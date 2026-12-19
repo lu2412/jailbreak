@@ -30,8 +30,8 @@ import WidgetKit
 // （带 --bundle-identifier 与部署目标 27），构建时校验提取到 shortcut 参数。
 
 @available(iOS 27.0, *)
-struct DirectWidgetConfigurationIntent: AppIntent, WidgetConfigurationIntent {
-    static var title: LocalizedStringResource { "快捷直跳" }
+struct DirectWidgetConfigurationIntent: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "快捷直跳"
     static var description: IntentDescription { "直达所选应用" }
 
     @Parameter(title: "应用")
@@ -71,7 +71,7 @@ struct DirectWidgetView: View {
                     Image(systemName: "bolt.fill")
                         .font(.system(size: 34, weight: .bold))
                         .foregroundColor(.orange)
-                    Text(shortcut.displayRepresentation.title)
+                    Text(String(localized: shortcut.displayRepresentation.title))
                         .font(.system(size: 15, weight: .semibold, design: .rounded))
                         .lineLimit(1)
                 }
@@ -116,8 +116,8 @@ struct DirectWidget: Widget {
 // MARK: - v3.24 数组网格直跳
 
 @available(iOS 27.0, *)
-struct DirectGridConfigurationIntent: AppIntent, WidgetConfigurationIntent {
-    static var title: LocalizedStringResource { "直跳网格" }
+struct DirectGridConfigurationIntent: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "直跳网格"
     static var description: IntentDescription { "多选应用，点按直达" }
 
     @Parameter(title: "应用")
@@ -129,6 +129,9 @@ struct DirectGridEntry: TimelineEntry {
     let date: Date
     let configuration: DirectGridConfigurationIntent
     let columns: Int
+    // v3.26 学 hmatt1：placeholder/预览用示例名渲染（无配置可读），
+    // 真 timeline sample 为空，只画所选应用；防占位空白块+灰条。
+    var sample: [String] = []
 }
 
 @available(iOS 27.0, *)
@@ -151,14 +154,18 @@ func pinDirectColumns() -> Int {
 @available(iOS 27.0, *)
 struct DirectGridProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> DirectGridEntry {
-        DirectGridEntry(date: Date(), configuration: DirectGridConfigurationIntent(), columns: 5)
+        DirectGridEntry(date: Date(), configuration: DirectGridConfigurationIntent(), columns: 5,
+                        sample: ["淘宝", "京东", "抖音", "微信", "支付宝", "小红书", "钉钉", "文件", "相机", "设置"])
     }
     func snapshot(for configuration: DirectGridConfigurationIntent, in context: Context) async -> DirectGridEntry {
-        DirectGridEntry(date: Date(), configuration: configuration, columns: pinDirectColumns())
+        let sample = context.isPreview && (configuration.shortcuts ?? []).isEmpty
+            ? ["淘宝", "京东", "抖音", "微信", "支付宝", "小红书", "钉钉", "文件", "相机", "设置"] : []
+        return DirectGridEntry(date: Date(), configuration: configuration, columns: pinDirectColumns(), sample: sample)
     }
     func timeline(for configuration: DirectGridConfigurationIntent, in context: Context) async -> Timeline<DirectGridEntry> {
+        // 学 hmatt1：配置变更系统自会重拉 timeline，一条 entry .never 不耗预算
         let entry = DirectGridEntry(date: Date(), configuration: configuration, columns: pinDirectColumns())
-        return Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(1800)))
+        return Timeline(entries: [entry], policy: .never)
     }
 }
 
@@ -171,38 +178,56 @@ struct DirectGridView: View {
 
     var body: some View {
         let list = Array((entry.configuration.shortcuts ?? []).prefix(entry.columns * rows))
-        if list.isEmpty {
-            VStack(spacing: 8) {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundColor(.orange)
-                Text("长按选应用")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .containerBackground(Color(.systemBackground), for: .widget)
-        } else {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: entry.columns), spacing: 12) {
-                ForEach(Array(list.enumerated()), id: \.offset) { _, shortcut in
-                    Button(intent: RunSystemShortcutIntent(shortcut: shortcut)) {
-                        VStack(spacing: 4) {
-                            Image(systemName: "bolt.fill")
-                                .font(.system(size: 22, weight: .bold))
-                                .foregroundColor(.orange)
-                                .frame(width: 44, height: 44)
-                            Text(shortcut.displayRepresentation.title)
-                                .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                .lineLimit(1)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+        let names = entry.sample.isEmpty
+            ? list.map { String(localized: $0.displayRepresentation.title) }
+            : Array(entry.sample.prefix(entry.columns * rows))
+        Group {
+            if names.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundColor(.orange)
+                    Text("长按选应用")
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: entry.columns), spacing: 12) {
+                    ForEach(Array(names.enumerated()), id: \.offset) { index, name in
+                        if entry.sample.isEmpty, index < list.count {
+                            Button(intent: RunSystemShortcutIntent(shortcut: list[index])) {
+                                cell(name: name)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            cell(name: name)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .containerBackground(Color(.systemBackground), for: .widget)
         }
+        .unredacted()
+        .containerBackground(Color(.systemBackground), for: .widget)
+    }
+
+    private func cell(name: String) -> some View {
+        VStack(spacing: 4) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.orange)
+                    .frame(width: 44, height: 44)
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(.white)
+            }
+            Text(name.isEmpty ? "应用" : name)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundColor(.primary)
+                .lineLimit(1)
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -210,7 +235,7 @@ struct DirectGridView: View {
 struct DirectGridWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
-            kind: "PinWidgetDirectGridV324",
+            kind: "PinWidgetDirectGridV326",
             intent: DirectGridConfigurationIntent.self,
             provider: DirectGridProvider()
         ) { entry in
@@ -219,7 +244,6 @@ struct DirectGridWidget: Widget {
         .configurationDisplayName("直跳网格")
         .description("多选应用，点按直达")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
-        .promptsForUserConfiguration()
     }
 }
 

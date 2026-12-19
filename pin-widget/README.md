@@ -70,3 +70,5 @@
 - v3.15 重推：run #47 报 pin-widget/PinWidget.swift:1256 字符串未闭合，核查本地与仓库 pin-widget-build 分支均无此文件（主 App 为 src/main.m，Swift 仅 Shared/WidgetReloader/Widget/DirectWidget/App），出错行「在 Finder 中显示」全仓搜不到，应是认错 run；本次只改 README 重新触发 build-pinwidget，功能代码未动。
 
 - v3.16：转跳再快——冷启动不建窗口/空根视图拿到目标立刻 openURL，窗口推迟到确认非转跳才建；热启动不盖层直接跳；URL 快路解析。跳转动画由系统定（点小组件先放大宿主再切目标、两段；点图标一段），App 改不了，只能靠快+同色底不显眼
+
+- v3.26：修直跳网格选了 App 只显空白占位块+灰条（用户照片实证）——对照 hmatt1/ios-shortcut-launcher-widget 学方法：配置意图只 conform WidgetConfigurationIntent（去双 conformance）、title 改 static let、名称 String(localized: displayRepresentation.title) 取、placeholder/预览示例名渲染、timeline .never、去 promptsForUserConfiguration、视图 .unredacted()、格子橙色圆角图标+名称、新 kind PinWidgetDirectGridV326 清旧位（须删旧直跳网格重新添加再多选）。未真机验
