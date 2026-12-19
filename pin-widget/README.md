@@ -72,3 +72,5 @@
 - v3.16：转跳再快——冷启动不建窗口/空根视图拿到目标立刻 openURL，窗口推迟到确认非转跳才建；热启动不盖层直接跳；URL 快路解析。跳转动画由系统定（点小组件先放大宿主再切目标、两段；点图标一段），App 改不了，只能靠快+同色底不显眼
 
 - v3.26：修直跳网格选了 App 只显空白占位块+灰条（用户照片实证）——对照 hmatt1/ios-shortcut-launcher-widget 学方法：配置意图只 conform WidgetConfigurationIntent（去双 conformance）、title 改 static let、名称 String(localized: displayRepresentation.title) 取、placeholder/预览示例名渲染、timeline .never、去 promptsForUserConfiguration、视图 .unredacted()、格子橙色圆角图标+名称、新 kind PinWidgetDirectGridV326 清旧位（须删旧直跳网格重新添加再多选）。未真机验
+
+- v3.27：修直跳网格示例10个上桌面（用户照片实证：没添加淘宝京东抖音微信支付宝小红书钉钉文件相机设置却全显示、点了不跳转）——定责 v3.26 placeholder 带示例名+视图 .unredacted() 取消遮罩，系统把 placeholder 当桌面真内容渲染；timeline .never 又不换真 entry，选了也不显示。修：placeholder 不带示例、去 .unredacted()、示例只留 snapshot isPreview 预览、timeline 改30分钟兜底、加 promptsForUserConfiguration 添加时先选、新 kind PinWidgetDirectGridV327 清旧位。桌面无选择显「长按选应用」，有选择只显所选逐格直达。未真机验

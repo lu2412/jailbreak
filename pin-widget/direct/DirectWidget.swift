@@ -129,8 +129,10 @@ struct DirectGridEntry: TimelineEntry {
     let date: Date
     let configuration: DirectGridConfigurationIntent
     let columns: Int
-    // v3.26 学 hmatt1：placeholder/预览用示例名渲染（无配置可读），
-    // 真 timeline sample 为空，只画所选应用；防占位空白块+灰条。
+    // v3.27：示例名只进 snapshot 预览（isPreview）；placeholder 不带
+    // 示例（v3.26 placeholder 带示例名+.unredacted()，桌面把示例10个
+    // 当真内容渲染、点了不跳转，用户照片实证）。真 timeline sample
+    // 恒空：无选择显「长按选应用」，有选择只显所选逐格直达。
     var sample: [String] = []
 }
 
@@ -154,8 +156,8 @@ func pinDirectColumns() -> Int {
 @available(iOS 27.0, *)
 struct DirectGridProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> DirectGridEntry {
-        DirectGridEntry(date: Date(), configuration: DirectGridConfigurationIntent(), columns: 5,
-                        sample: ["淘宝", "京东", "抖音", "微信", "支付宝", "小红书", "钉钉", "文件", "相机", "设置"])
+        // placeholder 会被系统当桌面初始渲染，绝不带示例名
+        DirectGridEntry(date: Date(), configuration: DirectGridConfigurationIntent(), columns: 5)
     }
     func snapshot(for configuration: DirectGridConfigurationIntent, in context: Context) async -> DirectGridEntry {
         let sample = context.isPreview && (configuration.shortcuts ?? []).isEmpty
@@ -163,9 +165,10 @@ struct DirectGridProvider: AppIntentTimelineProvider {
         return DirectGridEntry(date: Date(), configuration: configuration, columns: pinDirectColumns(), sample: sample)
     }
     func timeline(for configuration: DirectGridConfigurationIntent, in context: Context) async -> Timeline<DirectGridEntry> {
-        // 学 hmatt1：配置变更系统自会重拉 timeline，一条 entry .never 不耗预算
+        // v3.27：.never 时桌面卡在 placeholder/预览快照不换真 entry
+        // （示例上桌面、选了不显示），改 30 分钟兜底重拉，同单个直跳
         let entry = DirectGridEntry(date: Date(), configuration: configuration, columns: pinDirectColumns())
-        return Timeline(entries: [entry], policy: .never)
+        return Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(1800)))
     }
 }
 
@@ -208,7 +211,6 @@ struct DirectGridView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .unredacted()
         .containerBackground(Color(.systemBackground), for: .widget)
     }
 
@@ -235,7 +237,7 @@ struct DirectGridView: View {
 struct DirectGridWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
-            kind: "PinWidgetDirectGridV326",
+            kind: "PinWidgetDirectGridV327",
             intent: DirectGridConfigurationIntent.self,
             provider: DirectGridProvider()
         ) { entry in
@@ -244,6 +246,7 @@ struct DirectGridWidget: Widget {
         .configurationDisplayName("直跳网格")
         .description("多选应用，点按直达")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .promptsForUserConfiguration()
     }
 }
 
