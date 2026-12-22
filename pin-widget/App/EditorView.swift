@@ -44,7 +44,7 @@ struct EditorView: View {
                         .font(.subheadline).textCase(nil)
                     }
                 } footer: {
-                    Text("点按改名，按住左侧手柄拖动排序（或点左上「编辑」），左滑删除。中号小组件显示前 \(LauncherView.capacity(.medium, clock: true)) 个，大号前 \(LauncherView.capacity(.large, clock: true)) 个，超大号前 \(LauncherView.capacity(.tall, clock: true)) 个。版本 3.37")
+                    Text("点按改名，按住左侧手柄拖动排序（或点左上「编辑」），左滑删除。中号小组件显示前 \(LauncherView.capacity(.medium, clock: true)) 个，大号前 \(LauncherView.capacity(.large, clock: true)) 个，超大号前 \(LauncherView.capacity(.tall, clock: true)) 个。版本 3.38")
                 }
 
                 Section("附加显示") {

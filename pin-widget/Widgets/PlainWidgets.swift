@@ -137,5 +137,5 @@ struct LauncherWidget: Widget {
 
 @main
 struct PlainWidgets: WidgetBundle {
-    var body: some Widget { LauncherWidget() }
+    var body: some Widget { LauncherWidget(); CalendarWidget() }
 }
