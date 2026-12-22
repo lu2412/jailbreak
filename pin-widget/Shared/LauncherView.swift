@@ -34,8 +34,9 @@ struct LauncherView: View {
                 HStack(alignment: .top, spacing: 20) {
                     if showClock {
                         VStack(alignment: side, spacing: 2) {
-                            time(40)
-                            line(dateText)
+                            time(30)
+                            line(gregorianText)
+                            line(lunarText)
                             if let weather = extras.weather { line(cased(weather)) }
                             Spacer(minLength: 0)
                             event
@@ -67,13 +68,34 @@ struct LauncherView: View {
     // widgets can't measure live text that way, and the whole widget fails to draw.
 
     private func time(_ size: CGFloat) -> some View {
-        Text(.currentDate, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+        // Seconds, self-running: a timer text counting up from midnight reads as HH:MM:SS and the
+        // system ticks it every second by itself, in the widget too, with no timeline budget spent.
+        let start = Calendar.current.startOfDay(for: day)
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        return Text(timerInterval: start...end, countsDown: false, showsHours: true)
             .font(.system(size: size, weight: weight)).monospacedDigit().tracking(-size * 0.02)
             .lineLimit(1).multilineTextAlignment(textSide)
             .frame(maxWidth: .infinity, alignment: frameSide)
     }
 
-    private var dateText: String { day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
+    private var gregorianText: String {
+        let c = Calendar.current.dateComponents([.month, .day, .weekday], from: day)
+        let weekday = ["日", "一", "二", "三", "四", "五", "六"][(c.weekday ?? 1) - 1]
+        return "\(c.month ?? 1)月\(c.day ?? 1)日 星期\(weekday)"
+    }
+
+    private var lunarText: String {
+        let c = Calendar(identifier: .chinese).dateComponents([.month, .day, .isLeapMonth], from: day)
+        let months = ["正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月"]
+        let days = ["初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十",
+                    "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
+                    "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十"]
+        let month = months[min(max((c.month ?? 1) - 1, 0), 11)]
+        let dayName = days[min(max((c.day ?? 1) - 1, 0), 29)]
+        return "农历\(c.isLeapMonth == true ? "闰" : "")\(month)\(dayName)"
+    }
+
+    private var dateText: String { gregorianText + "  ·  " + lunarText }
 
     private func line(_ text: String) -> some View {
         Text(text).font(.system(size: 15, weight: .medium)).lineLimit(1)
@@ -91,7 +113,7 @@ struct LauncherView: View {
 
     // MARK: The list
 
-    private var headerSize: CGFloat { shape == .tall ? 58 : 46 }
+    private var headerSize: CGFloat { shape == .tall ? 50 : 42 }
 
     /// The height of a row and the largest text that fits both it and the width. All names share one size.
     private func fit(_ shown: ArraySlice<AppItem>) -> (row: CGFloat, font: CGFloat) {

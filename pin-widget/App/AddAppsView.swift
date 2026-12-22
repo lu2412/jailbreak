@@ -43,7 +43,7 @@ struct AddAppsView: View {
     private func row(_ name: String, _ bundleID: String) -> some View {
         let added = apps.contains { $0.bundleID == bundleID }
         return Button {
-            if added { apps.removeAll { $0.bundleID == bundleID } } else { apps.append(AppItem(name: name, bundleID: bundleID)) }
+            if added { apps.removeAll { $0.bundleID == bundleID } } else { apps.append(AppItem(name: name, bundleID: bundleID, addedAt: .now)) }
         } label: {
             HStack {
                 Text(name).foregroundStyle(Color.primary)

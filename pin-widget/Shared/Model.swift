@@ -5,6 +5,7 @@ struct AppItem: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
     var bundleID: String
+    var addedAt: Date? // nil for items saved before sorting by added order existed
 
     var launchURL: URL {
         var c = URLComponents()

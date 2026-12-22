@@ -2,7 +2,7 @@
 # v3.36 直接使用 sennnen/plain 整套源码（MIT，见 LICENSE-plain.txt）：
 # App/ Shared/ Widgets/ Config/ project.yml 原样搬入，只改中文界面与
 # 标识（bundle com.donk.pinwidget、App Group group.com.donk.pinwidget、
-# 名称快捷跳转、scheme pinwidget、版本 3.36/57）。主 App 旧 URL 动作
+# 名称快捷跳转、scheme pinwidget、版本 3.37/58）。主 App 旧 URL 动作
 # 列表设置删净（src/main.m 只剩兼容 workflow 检查的桩，不编译）。
 # 构建照 plain 的 Xcode 工程整编（xcodegen + xcodebuild），元数据由
 # Xcode 同源生成，不再手工收割——v3.31-v3.35 配置选得上绑不上的
@@ -47,8 +47,8 @@ python3 - "$APP/Info.plist" <<'EOF'
 import plistlib, sys
 d = plistlib.load(open(sys.argv[1], 'rb'))
 assert d['CFBundleIdentifier'] == 'com.donk.pinwidget', d['CFBundleIdentifier']
-assert d['CFBundleShortVersionString'] == '3.36', d['CFBundleShortVersionString']
-assert d['CFBundleVersion'] == '57', d['CFBundleVersion']
+assert d['CFBundleShortVersionString'] == '3.37', d['CFBundleShortVersionString']
+assert d['CFBundleVersion'] == '58', d['CFBundleVersion']
 print('app id/version ok', d['CFBundleIdentifier'], d['CFBundleShortVersionString'], d['CFBundleVersion'])
 EOF
 

@@ -11,6 +11,7 @@ struct EditorView: View {
     @State private var pickingCity = false
     @State private var calendarDenied = false
     @State private var extras = Extras()
+    @State private var sorted = false
 
     private enum Naming { case new, rename }
 
@@ -24,13 +25,26 @@ struct EditorView: View {
 
                 Section {
                     ForEach($library.lists[index].apps) { $app in
-                        TextField(app.bundleID, text: $app.name).submitLabel(.done)
+                        HStack(spacing: 10) {
+                            Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                            TextField(app.bundleID, text: $app.name).submitLabel(.done)
+                        }
                     }
                     .onMove { library.lists[index].apps.move(fromOffsets: $0, toOffset: $1) }
                     .onDelete { library.lists[index].apps.remove(atOffsets: $0) }
                     Button("添加应用", systemImage: "plus") { adding = true }
-                } header: { Text("应用") } footer: {
-                    Text("点按改名，长按拖动排序，左滑删除。中号小组件显示前 \(LauncherView.capacity(.medium, clock: true)) 个，大号前 \(LauncherView.capacity(.large, clock: true)) 个，超大号前 \(LauncherView.capacity(.tall, clock: true)) 个。版本 3.36")
+                } header: {
+                    HStack {
+                        Text("应用（拖动排序）")
+                        Spacer()
+                        Menu("排序", systemImage: "arrow.up.arrow.down") {
+                            Button("按名称拼音") { sortApps(byName: true) }
+                            Button("按添加顺序") { sortApps(byName: false) }
+                        }
+                        .font(.subheadline).textCase(nil)
+                    }
+                } footer: {
+                    Text("点按改名，按住左侧手柄拖动排序（或点左上「编辑」），左滑删除。中号小组件显示前 \(LauncherView.capacity(.medium, clock: true)) 个，大号前 \(LauncherView.capacity(.large, clock: true)) 个，超大号前 \(LauncherView.capacity(.tall, clock: true)) 个。版本 3.37")
                 }
 
                 Section("附加显示") {
@@ -60,8 +74,12 @@ struct EditorView: View {
             .navigationTitle(library.lists[index].name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
                 ToolbarItem(placement: .topBarTrailing) { listMenu }
             }
+            .alert("顺序已改", isPresented: $sorted) {
+                Button("好") {}
+            } message: { Text("桌面长按小组件点编辑，应用 1、应用 2…按新顺序重新选对应应用，不然点按打开的还是旧位置的应用。") }
             .task(id: [library.place?.name, library.showsEvent?.description]) { extras = await Extras.load(for: library) }
             .sheet(isPresented: $pickingCity) { CityView(place: $library.place) }
             .alert("快捷跳转看不到你的日历", isPresented: $calendarDenied) {
@@ -93,6 +111,22 @@ struct EditorView: View {
                 }
             }
         }
+    }
+
+    private func sortApps(byName: Bool) {
+        withAnimation {
+            if byName {
+                library.lists[index].apps.sort {
+                    $0.name.compare($1.name, locale: Locale(identifier: "zh_CN")) == .orderedAscending
+                }
+            } else {
+                // Items saved before addedAt existed keep their current relative order, first.
+                library.lists[index].apps = library.lists[index].apps.enumerated()
+                    .sorted { ($0.element.addedAt ?? .distantPast, $0.offset) < ($1.element.addedAt ?? .distantPast, $1.offset) }
+                    .map(\.element)
+            }
+        }
+        sorted = true
     }
 
     private func setEvent(_ on: Bool) {
