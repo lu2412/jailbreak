@@ -13,23 +13,30 @@ import WidgetKit
 // 「应用N」，N=槽位号）；一个都没选时显示「长按编辑，选应用」占位。
 // 显示的格子全是直跳，绿点标记去掉（没选/绑不上时直接是占位文案，
 // 本身就是诊断信号，不再靠绿点分清）。
-// 本文件编进已被系统认的 PinWidgetExtension（v3.34 起 appex 整体部署
-// 27、AppIntents 强链接、Swift 5 语言模式，照 plain 对齐修配置绑不上）：
-// 单独 iOS 27 appex 自 v3.7 起从未在小组件库出现（v3.25 用户照片
-// 实证），新网格不走单独 appex；旧单个「快捷直跳」appex 与 URL 网格
-// 保留不动。元数据由 build-mac.sh 生成进 PinWidgetExtension.appex
+// 本文件编进 PinWidgetExtension（v3.34 起 appex 整体部署 27、
+// AppIntents 强链接、Swift 5 语言模式，照 plain 对齐修配置绑不上）。
+// v3.35 全面删除 URL 小组件（用户令，疑与直跳冲突）：本扩展只剩
+// 直跳网格一个小组件，与 plain 单 widget 形态一致，@main bundle
+// 也在本文件；旧单个「快捷直跳」appex 与 Today 保留不动。
+// 配置存放核查（用户疑「没写入设置、设置里是 URL 的」）：plain 的
+// LauncherConfig 也只定义在 Widgets 扩展一份、主 App 无 intent 无
+// 元数据，编辑保存的选择由系统按小组件实例存、运行时经 provider
+// 的 configuration 参数送进扩展，不写主 App 设置。所以主 App 纯
+// ObjC、intent 只在扩展不是配置送不到的原因，v3.35 不给主 App
+// 加 intent/元数据；对齐的是单 widget 形态与 intent 不带
+// @available（plain 原形，部署目标已是 27）。
+// 元数据由 build-mac.sh 生成进 PinWidgetExtension.appex
 // （bundle id com.donk.pinwidget.widget），构建时校验提取到本意图与
 // app1/app11 参数。意图只在本扩展一份，主 App 不放第二份。
 // v3.33 透明背景（用户令参考 plain）：TransparentDirect.m 在扩展进程
-// swizzle CHSWidgetDescriptor 编码、只把本网格的背景样式改透明，
-// 本视图 containerBackground 改 Color.clear 配合；URL 网格白底不动。
+// swizzle CHSWidgetDescriptor 编码把背景样式改透明（v3.35 起扩展
+// 只剩本网格，无差别全透明照 plain），本视图 containerBackground
+// 改 Color.clear 配合。
 // 字色按 showsWidgetContainerBackground 切：无背景（透明生效）时白字
 // 加黑阴影压壁纸，有背景（回退/透明着色样式的玻璃层）时走主色。
 
-@available(iOS 27.0, *)
 struct DirectGridConfigurationIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "直跳网格"
-    static let description = IntentDescription("逐格选应用，点按直达")
 
     @Parameter(title: "应用 1") var app1: SystemShortcut?
     @Parameter(title: "应用 2") var app2: SystemShortcut?
@@ -48,13 +55,11 @@ struct DirectGridConfigurationIntent: WidgetConfigurationIntent {
     }
 }
 
-@available(iOS 27.0, *)
 struct DirectGridEntry: TimelineEntry {
     let date: Date
     let direct: [SystemShortcut?]
 }
 
-@available(iOS 27.0, *)
 struct DirectGridProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> DirectGridEntry {
         // 占位拿不到配置选择，显示「长按编辑，选应用」，不给灰骨架
@@ -78,7 +83,6 @@ struct DirectGridProvider: AppIntentTimelineProvider {
 
 // 已选槽位通用格：系统不给所选应用图标/名称，只能闪电+「应用N」
 // （N=槽位号，方便对上编辑里的应用 N），点按直达所选应用。
-@available(iOS 27.0, *)
 struct DirectGridCellView: View {
     @Environment(\.showsWidgetContainerBackground) private var showsBackground
     let slot: Int
@@ -107,7 +111,6 @@ struct DirectGridCellView: View {
     }
 }
 
-@available(iOS 27.0, *)
 struct DirectGridWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.showsWidgetContainerBackground) private var showsBackground
@@ -191,7 +194,6 @@ struct DirectGridWidgetView: View {
     }
 }
 
-@available(iOS 27.0, *)
 struct DirectGridWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
@@ -205,4 +207,9 @@ struct DirectGridWidget: Widget {
         .description("逐格选应用，点按直达")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
+}
+
+@main
+struct PinWidgetBundle: WidgetBundle {
+    var body: some Widget { DirectGridWidget() }
 }

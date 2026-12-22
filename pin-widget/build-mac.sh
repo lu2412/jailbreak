@@ -18,8 +18,6 @@ if otool -L Payload/PinWidget.app/PinWidget | grep -q libswift; then
   echo "主二进制仍链 Swift，构建失败"; exit 1
 fi
 ls -l Payload/PinWidget.app/PinWidget
-# v3.2 恢复 URL 小组件：扩展部署目标回 14，无 App Intents，
-# 不再生成 Metadata.appintents（直跳整段删除）
 # v3.34 修直跳配置绑不上（v3.33 真机实证：透明生效、7 格无一绿点、
 # 点按仍跳主 App，即 configuration 的 app1…app11 运行时全 nil）。
 # 根因判断：元数据按 iOS 27 收割生成，但 appex 二进制部署 14 +
@@ -27,19 +25,24 @@ ls -l Payload/PinWidget.app/PinWidget
 # Xcode 同源生成元数据、强链接、SWIFT_VERSION 5.0）三处不一致，
 # 系统读元数据认配置界面能选，运行时参数却送不进格子。
 # 修法照 plain 对齐：本 appex 整体部署升 27、AppIntents 强链接、
-# -swift-version 5，元数据与二进制同源。代价：iOS 16.5 测试机桌面
-# URL 网格随 appex 一起没了（Today 独立扩展与主 App 部署 14 不受影响）；
-# 只升直跳部分做不到——单 appex 单部署目标，拆文件单独编模块接口
-# 目标不一致编不过，拆 appex 又重蹈单独 appex 不进小组件库的覆辙。
+# -swift-version 5，元数据与二进制同源。
+# v3.35 全面删除 URL 小组件（用户令，疑与直跳冲突；v3.34 真机编辑
+# 选了备忘录/拼多多桌面仍占位、删重加也不行）：本 appex 只剩直跳
+# 网格一个小组件，widget/Widget.swift 与 src/Shared.swift 删除、
+# 不再编进扩展与元数据收割包，与 plain 单 widget 形态一致；
+# 桌面旧 URL 网格装新版后消失/失效。Today 与主 App 不动。
+# 配置存放核查：plain 的 intent 也只在扩展一份、主 App 无元数据，
+# 选择由系统按小组件实例存、经 configuration 送进扩展，主 App
+# 不带 intent 不是病因，不给主 App 加。
 # v3.33 直跳网格透明背景：TransparentDirect.m（照 sennnen/plain 方法改写，
-# MIT）编进同一扩展，constructor 里 swizzle CHSWidgetDescriptor 编码、
-# 只对直跳 kind 改背景样式，URL 网格白底不动。先 clang 编 .o 再喂 swiftc 链接。
+# MIT）编进同一扩展，constructor 里 swizzle CHSWidgetDescriptor 编码
+# 改背景样式（v3.35 起无差别全透明）。先 clang 编 .o 再喂 swiftc 链接。
 xcrun -sdk iphoneos clang -target arm64-apple-ios27.0 -isysroot $SDK -fobjc-arc -O2 \
   -fapplication-extension -c widget/TransparentDirect.m \
   -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/TransparentDirect.o
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios27.0 -swift-version 5 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
-  src/Shared.swift widget/Widget.swift widget/DirectGridWidget.swift \
+  widget/DirectGridWidget.swift \
   Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/TransparentDirect.o \
   -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension \
   -framework AppIntents -framework WidgetKit -framework SwiftUI
@@ -135,13 +138,14 @@ echo "Direct widget App Intents metadata extracted (intent + shortcut parameter)
 # v3.31 逐格选直跳网格元数据：网格编进 PinWidgetExtension（已被系统认，
 # 单独 iOS 27 appex 自 v3.7 起从未在小组件库出现，v3.25 实证），元数据
 # 同样生成进这个 appex，bundle id 用小组件的 com.donk.pinwidget.widget。
-# 收割配方同上：Shared+DirectGridWidget 装 SPM 包 xcodebuild 编一遍，
+# 收割配方同上：只 DirectGridWidget 装 SPM 包 xcodebuild 编一遍
+# （v3.35 起不再混 Shared，收割包与 appex 二进制同为单文件单 widget），
 # 取 .swiftconstvalues 喂 processor；校验提取到网格意图与 app1/app11
 # 逐格参数，缺了当场构建失败、不发空包。
 GRID_APPEX=Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex
 GRID_CONST_DIR=$(mktemp -d /tmp/pingrid-const.XXXXXX)
 mkdir -p "$GRID_CONST_DIR/pkg/Sources/PinWidgetExtension"
-cp src/Shared.swift widget/DirectGridWidget.swift "$GRID_CONST_DIR/pkg/Sources/PinWidgetExtension/"
+cp widget/DirectGridWidget.swift "$GRID_CONST_DIR/pkg/Sources/PinWidgetExtension/"
 cat > "$GRID_CONST_DIR/pkg/Package.swift" <<'EOF'
 // swift-tools-version: 5.9
 import PackageDescription
@@ -191,7 +195,6 @@ grep -a -q DirectGridConfigurationIntent "$GRID_APPEX/Metadata.appintents/extrac
 grep -a -q app1 "$GRID_APPEX/Metadata.appintents/extract.actionsdata"
 grep -a -q app11 "$GRID_APPEX/Metadata.appintents/extract.actionsdata"
 strings "$GRID_APPEX/PinWidgetExtension" | grep -q PinWidgetDirectGridV331
-strings "$GRID_APPEX/PinWidgetExtension" | grep -q PinWidget
 echo "Direct grid App Intents metadata extracted (intent + app1/app11 parameters)"
 
 cp src/Info.plist Payload/PinWidget.app/Info.plist

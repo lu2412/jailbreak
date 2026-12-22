@@ -10,11 +10,9 @@
 // 默认/深色图标样式下全透明；透明/着色图标样式下系统照样画玻璃层、
 // 不问小组件，那种样式去不掉（plain 明示的限制）。
 //
-// 与 plain 的区别：plain 扩展里只有一个小组件，swizzle 无差别全透明。
-// 我们扩展里还有 URL 网格（kind "PinWidget"）要保持白底好区分，所以
-// 编码前先扫 descriptor 的 NSString ivar 认 kind，只对直跳网格
-// "PinWidgetDirectGridV331" 改样式；认不出 kind 时不动手、回退正常
-// 背景（宁可不透明，不误伤 URL 网格）。类/方法/ivar 任一找不到都
+// v3.35 起本扩展只剩直跳网格一个小组件（URL 小组件全面删除），
+// 与 plain 一样 swizzle 无差别全透明，不再扫 kind 认人。
+// 类/方法/ivar 任一找不到都
 // 静默回退，不闪退。私有接口：自用签装没问题，系统大版本改名就失效、
 // 回退正常背景，小组件本身照常能用。
 
@@ -22,31 +20,8 @@
 #import <objc/runtime.h>
 #include <string.h>
 
-static NSString *const kDirectGridKind = @"PinWidgetDirectGridV331";
 static const int64_t kTransparentStyle = 1;
 static void (*originalEncode)(id, SEL, NSCoder *);
-
-// 扫对象（含父类）的 NSString ivar，有没有等于直跳 kind 的值。
-// descriptor 的 kind 字段名不公开，按值认不按名认，改名也不怕。
-static BOOL descriptorIsDirectGrid(id object) {
-    for (Class cls = object_getClass(object); cls; cls = class_getSuperclass(cls)) {
-        unsigned int count = 0;
-        Ivar *ivars = class_copyIvarList(cls, &count);
-        for (unsigned int i = 0; i < count; i++) {
-            const char *type = ivar_getTypeEncoding(ivars[i]);
-            if (!type || type[0] != '@') continue;
-            id value = object_getIvar(object, ivars[i]);
-            if ([value isKindOfClass:[NSString class]] &&
-                [(NSString *)value isEqualToString:kDirectGridKind]) {
-                free(ivars);
-                return YES;
-            }
-        }
-        free(ivars);
-        if (cls == [NSObject class]) break;
-    }
-    return NO;
-}
 
 static BOOL setBackgroundStyle(id object) {
     Ivar ivar = class_getInstanceVariable(object_getClass(object),
@@ -58,7 +33,7 @@ static BOOL setBackgroundStyle(id object) {
 }
 
 static void directTransparentEncode(id self, SEL _cmd, NSCoder *coder) {
-    if (descriptorIsDirectGrid(self) && !setBackgroundStyle(self)) {
+    if (!setBackgroundStyle(self)) {
         NSLog(@"[PinWidget] transparent style unavailable");
     }
     originalEncode(self, _cmd, coder);

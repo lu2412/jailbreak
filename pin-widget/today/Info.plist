@@ -2,18 +2,33 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-	<key>CFBundleDisplayName</key><string>快捷跳转</string>
-	<key>CFBundleExecutable</key><string>PinTodayExtension</string>
-	<key>CFBundleIdentifier</key><string>com.donk.pinwidget.today</string>
-	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>PinTodayExtension</string>
-	<key>CFBundlePackageType</key><string>XPC!</string>
-	<key>CFBundleShortVersionString</key><string>3.34</string>
-	<key>CFBundleVersion</key><string>55</string>
-	<key>LSRequiresIPhoneOS</key><true/>
-	<key>MinimumOSVersion</key><string>14.0</string>
-	<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleDisplayName</key>
+	<string>快捷跳转</string>
+	<key>CFBundleExecutable</key>
+	<string>PinTodayExtension</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.donk.pinwidget.today</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>PinTodayExtension</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>3.35</string>
+	<key>CFBundleVersion</key>
+	<string>56</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>MinimumOSVersion</key>
+	<string>14.0</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>
@@ -21,7 +36,10 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>PinTodayViewController</string>
 	</dict>
-	<key>NSAppTransportSecurity</key>
-	<dict><key>NSAllowsLocalNetworking</key><true/></dict>
+	<key>UIDeviceFamily</key>
+	<array>
+		<integer>1</integer>
+		<integer>2</integer>
+	</array>
 </dict>
 </plist>

@@ -1,4 +1,5 @@
 #!/bin/bash
+# 已废弃（v3.35 起）：引用已删的 Shared/Widget.swift，现行构建走 GitHub Actions build-mac.sh，勿跑本脚本。
 # Build unsigned PinWidget.ipa (SwiftUI app + WidgetKit extension), arm64, iOS 14+.
 # Swift 6.1 Linux toolchain cross-compile against iPhoneOS 18.5 SDK.
 set -e

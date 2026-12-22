@@ -187,9 +187,9 @@ static void PinReloadWidget(void) {
     });
     if (!center) return;
     // v3.32：直跳网格 kind "PinWidgetDirectGridV331" 共 23 字节，超 Swift
-    // small string 15 字节上限、没法像 "PinWidget" 那样内联传参；改走
-    // reloadAllTimelines 一次刷全部 kind（URL 网格+直跳网格都覆盖），
-    // 符号缺失才退回旧的单 kind 刷新。
+    // small string 15 字节上限没法内联传参；改走 reloadAllTimelines
+    // 一次刷全部 kind。v3.35 URL 小组件已删、只剩直跳网格，刷新保留
+    // 无害（主 App 改列表后顺带刷直跳网格），符号缺失才退回旧单 kind。
     if (reloadAllFn) {
         PinCallReloadAll(reloadAllFn, center);
     } else if (reloadKindFn) {
@@ -1040,7 +1040,7 @@ static NSArray *PinInstalledCatalog(void) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"版本 3.34";
+    return @"版本 3.35";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
