@@ -186,13 +186,17 @@ static void PinReloadWidget(void) {
             reloadAllFn = dlsym(h, "$s9WidgetKit0A6CenterC18reloadAllTimelinesyyF");
     });
     if (!center) return;
-    if (reloadKindFn) {
+    // v3.32：直跳网格 kind "PinWidgetDirectGridV331" 共 23 字节，超 Swift
+    // small string 15 字节上限、没法像 "PinWidget" 那样内联传参；改走
+    // reloadAllTimelines 一次刷全部 kind（URL 网格+直跳网格都覆盖），
+    // 符号缺失才退回旧的单 kind 刷新。
+    if (reloadAllFn) {
+        PinCallReloadAll(reloadAllFn, center);
+    } else if (reloadKindFn) {
         uint64_t w0, w1;
         memcpy(&w0, "PinWidge", 8);
         w1 = (uint64_t)'t' | ((uint64_t)(0xE0 | 9) << 56);
         PinCallReloadKind(reloadKindFn, center, w0, w1);
-    } else if (reloadAllFn) {
-        PinCallReloadAll(reloadAllFn, center);
     }
 }
 static void PinKeepAliveForSync(void) {
@@ -1036,7 +1040,7 @@ static NSArray *PinInstalledCatalog(void) {
 }
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s != 1) return nil;
-    return @"版本 3.31";
+    return @"版本 3.32";
 }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     PinCell *c = [t dequeueReusableCellWithIdentifier:@"c"] ?: [[PinCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];

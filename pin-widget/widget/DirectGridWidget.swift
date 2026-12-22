@@ -19,6 +19,11 @@ import WidgetKit
 // 进 PinWidgetExtension.appex（bundle id com.donk.pinwidget.widget），
 // 构建时校验提取到本意图与 app1/app11 参数。
 // 意图只在本扩展一份，主 App 不放第二份（hmatt1 实证第二份会破坏点按）。
+// v3.32 修「新选择的没出现」（v3.31 真机实证：网格与 URL 网格同步正常，
+// 但选的应用若位置超出已添加动作数，连格子都不渲染）：渲染格数取
+// max(已添加动作数, 最高已选序号)，超出列表的已选格渲染通用格
+// （灰底闪电+「应用N」）点按直达，未选的超出格留空位保位置对齐；
+// 已选格右上角加绿色小圆点标记，与走转跳的格子分开。
 
 @available(iOS 27.0, *)
 struct DirectGridConfigurationIntent: WidgetConfigurationIntent {
@@ -106,6 +111,7 @@ private func directGridColor(hex: String) -> Color {
 struct DirectGridCellView: View {
     let action: PinAction
     let iconSize: CGFloat
+    var bound: Bool = false
 
     var body: some View {
         VStack(spacing: 4) {
@@ -126,7 +132,48 @@ struct DirectGridCellView: View {
                 }
             }
             .frame(width: iconSize, height: iconSize)
+            .overlay(alignment: .topTrailing) {
+                if bound {
+                    Circle().fill(Color.green)
+                        .frame(width: 9, height: 9)
+                        .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                        .offset(x: 3, y: -3)
+                }
+            }
             Text(action.name)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+        }
+        .frame(height: iconSize + 22)
+        .contentShape(Rectangle())
+    }
+}
+
+// 超出主 App 列表的已选格：系统不给所选应用图标/名称，
+// 只能通用格占位，点按仍走 RunSystemShortcutIntent 直达。
+@available(iOS 27.0, *)
+struct DirectGridGenericCellView: View {
+    let index: Int
+    let iconSize: CGFloat
+
+    var body: some View {
+        VStack(spacing: 4) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color(.systemGray4))
+                    .frame(width: iconSize, height: iconSize)
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundColor(.white)
+            }
+            .frame(width: iconSize, height: iconSize)
+            .overlay(alignment: .topTrailing) {
+                Circle().fill(Color.green)
+                    .frame(width: 9, height: 9)
+                    .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                    .offset(x: 3, y: -3)
+            }
+            Text("应用\(index + 1)")
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .lineLimit(1)
         }
@@ -150,6 +197,12 @@ struct DirectGridWidgetView: View {
         return min(11, byFamily)
     }
     private var items: [PinAction] { Array(entry.actions.prefix(limit)) }
+    // 渲染格数 = max(已添加动作数, 最高已选序号)，仍受尺寸上限截断
+    private var cellCount: Int {
+        let highest = entry.direct.enumerated()
+            .filter { $0.element != nil }.map { $0.offset + 1 }.max() ?? 0
+        return min(limit, max(items.count, highest))
+    }
 
     private func jumpURL(_ action: PinAction) -> URL {
         var components = URLComponents()
@@ -160,33 +213,46 @@ struct DirectGridWidgetView: View {
     }
 
     @ViewBuilder
-    private func cell(index: Int, action: PinAction, icon: CGFloat) -> some View {
-        if entry.direct.indices.contains(index),
-           let shortcut = entry.direct[index] {
+    private func cell(index: Int, icon: CGFloat) -> some View {
+        let shortcut = entry.direct.indices.contains(index)
+            ? entry.direct[index] : nil
+        if index < items.count {
+            let action = items[index]
+            if let shortcut {
+                Button(intent: RunSystemShortcutIntent(shortcut: shortcut)) {
+                    DirectGridCellView(action: action, iconSize: icon,
+                                       bound: true)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Link(destination: jumpURL(action)) {
+                    DirectGridCellView(action: action, iconSize: icon)
+                }
+            }
+        } else if let shortcut {
             Button(intent: RunSystemShortcutIntent(shortcut: shortcut)) {
-                DirectGridCellView(action: action, iconSize: icon)
+                DirectGridGenericCellView(index: index, iconSize: icon)
             }
             .buttonStyle(.plain)
         } else {
-            Link(destination: jumpURL(action)) {
-                DirectGridCellView(action: action, iconSize: icon)
-            }
+            // 未选的超出格不渲染，留空位保后面格子的位置对齐
+            Color.clear.frame(height: icon + 22)
         }
     }
 
     var body: some View {
-        let list = items
+        let count = cellCount
         let columnCount = columns
-        let rows: [[(Int, PinAction)]] = stride(from: 0, to: list.count,
-                                                by: columnCount).map { start in
-            (start..<min(start + columnCount, list.count)).map { ($0, list[$0]) }
+        let rows: [[Int]] = stride(from: 0, to: count,
+                                    by: columnCount).map { start in
+            Array(start..<min(start + columnCount, count))
         }
         let content = GeometryReader { geo in
             let itemWidth = (geo.size.width
                 - CGFloat(columnCount - 1) * 12) / CGFloat(columnCount)
             let icon = min(44, itemWidth - 8)
             Group {
-                if list.isEmpty {
+                if count == 0 {
                     VStack(spacing: 6) {
                         Image(systemName: "bolt.fill")
                             .font(.system(size: 28))
@@ -200,10 +266,12 @@ struct DirectGridWidgetView: View {
                     VStack(spacing: 12) {
                         ForEach(Array(rows.enumerated()), id: \.offset) { pair in
                             HStack(spacing: 12) {
-                                ForEach(pair.element, id: \.1.id) { index, action in
-                                    cell(index: index, action: action, icon: icon)
+                                ForEach(pair.element, id: \.self) { index in
+                                    cell(index: index, icon: icon)
                                         .frame(width: itemWidth)
-                                        .id("\(action.id)-\(action.icon?.count ?? 0)-\(action.name)")
+                                        .id(index < items.count
+                                            ? "\(items[index].id)-\(items[index].icon?.count ?? 0)-\(items[index].name)"
+                                            : "generic-\(index)")
                                 }
                                 if pair.element.count < columnCount {
                                     ForEach(0..<(columnCount - pair.element.count),
