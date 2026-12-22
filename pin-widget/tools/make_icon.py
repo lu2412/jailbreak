@@ -47,9 +47,15 @@ def png(path, size):
         f.write(data)
 
 out = sys.argv[1] if len(sys.argv) > 1 else "."
-os.makedirs(out, exist_ok=True)
-for name, size in [("AppIcon60x60@2x.png",120),("AppIcon60x60@3x.png",180),
-                   ("AppIcon76x76@2x.png",152),("AppIcon83.5x83.5@2x.png",167),
-                   ("AppIcon1024.png",1024)]:
-    png(os.path.join(out, name), size)
-    print(name, size)
+if out.endswith(".png"):
+    # 单文件模式：build-mac.sh 生成 appiconset 的 1024 universal 图标
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    png(out, 1024)
+    print(out, 1024)
+else:
+    os.makedirs(out, exist_ok=True)
+    for name, size in [("AppIcon60x60@2x.png",120),("AppIcon60x60@3x.png",180),
+                       ("AppIcon76x76@2x.png",152),("AppIcon83.5x83.5@2x.png",167),
+                       ("AppIcon1024.png",1024)]:
+        png(os.path.join(out, name), size)
+        print(name, size)

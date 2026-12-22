@@ -1,0 +1,7 @@
+// Shared build settings. Put your own values in Config/Local.xcconfig (see Local.example.xcconfig).
+PLAIN_ID = com.donk.pinwidget
+PLAIN_GROUP = group.com.donk.pinwidget
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Automatic
+
+#include? "Local.xcconfig"

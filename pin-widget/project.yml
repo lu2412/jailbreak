@@ -1,0 +1,65 @@
+name: PinWidget
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+options:
+  bundleIdPrefix: com.donk
+  deploymentTarget:
+    iOS: "27.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "3.36"
+    CURRENT_PROJECT_VERSION: "57"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  PinWidget:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - target: PinWidgetExtension
+    entitlements:
+      path: App/Plain.entitlements
+      properties:
+        com.apple.security.application-groups: [$(PLAIN_GROUP)]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: 快捷跳转
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        PlainGroup: $(PLAIN_GROUP)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        NSCalendarsFullAccessUsageDescription: 在小组件里显示下一个日程，只留在你的 iPhone 上。
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PLAIN_ID)
+            CFBundleURLSchemes: [pinwidget]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PLAIN_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  PinWidgetExtension:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    entitlements:
+      path: Widgets/PlainWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [$(PLAIN_GROUP)]
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: 快捷跳转
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        PlainGroup: $(PLAIN_GROUP)
+        NSCalendarsFullAccessUsageDescription: 在小组件里显示下一个日程，只留在你的 iPhone 上。
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PLAIN_ID).widget
+        SKIP_INSTALL: YES

@@ -1,0 +1,5 @@
+// Copy to Config/Local.xcconfig (git ignores it) and fill in.
+// Your Apple developer team ID, from developer.apple.com/account or Xcode > Settings > Accounts.
+DEVELOPMENT_TEAM = ABCDE12345
+// Any reverse-DNS ID you own. The widget gets $(PLAIN_ID).widgets.
+PLAIN_ID = com.yourname.plain
