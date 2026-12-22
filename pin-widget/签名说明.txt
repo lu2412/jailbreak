@@ -18,9 +18,7 @@
    「自定义 entitlements」，主 App 导入包内的 PinWidget.entitlements，
    小组件扩展导入 PinWidgetExtension.entitlements（都在 .app 里）。
 3. 不要改 bundleId（改了描述文件和 group 对不上）；不要去掉
-   PlugIns 里的扩展，签时两个 appex（PinWidgetExtension 小组件含
-   直跳网格/快捷直跳、PinTodayExtension 负一屏）都要全签，
-   去掉任何一个对应小组件就不会出现在库里。
+   PlugIns 里的小组件扩展。
 4. 签完装好打开软件，状态行不再报红，改图标/排序小组件立刻同步。
 
 实在签不出 App Group 时的替代：

@@ -216,6 +216,12 @@ struct PinWidget: Widget {
 struct PinWidgetBundle: WidgetBundle {
     var body: some Widget {
         PinWidget()
-        // v3.30 直跳去除（用户令，v3.29 仍不行），只留图标网格
+        // v3.31 逐格选直跳网格并入本扩展（部署 14，iOS 27 才注册）：
+        // 单独 iOS 27 appex 自 v3.7 起从未在小组件库出现（v3.25 实证），
+        // 新网格放已被系统认的 URL 小组件扩展，低版本只显图标网格；
+        // URL 网格与旧单个「快捷直跳」appex 都保留并存。
+        if #available(iOS 27.0, *) {
+            DirectGridWidget()
+        }
     }
 }

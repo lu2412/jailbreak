@@ -1,5 +1,4 @@
-- v3.25 直跳并入小组件扩展：用户照片实证小组件库只有图标网格三尺寸、没有直跳网格/快捷直跳——单独 iOS 27 appex（部署 27>主 App 14）自 v3.7 起从未被系统认，签名工具还易去掉不在描述文件里的 appex。改直跳源码编进已被系统认的 PinWidgetExtension（部署 14、@available iOS 27 守卫、AppIntents 弱链接），元数据生成进同一 appex（bundle id com.donk.pinwidget.widget），删单独直跳 appex；构建加 appex 结构核查（两 kind+元数据在小组件扩展、无单独直跳 appex）。签时须全签扩展（PlugIns 两个 appex 都签、保留 entitlements）。未真机验库里出现直跳网格、选后有内容、点按直达。
-- v3.24 数组网格直跳：学 hmatt1/ios-shortcut-launcher-widget（MIT，学方法不抄代码）可选数组 [SystemShortcut]? 多选、entry 直持 configuration、逐格 Button(RunSystemShortcutIntent)，意图只在直跳扩展主 App 无第二份；新 kind PinWidgetDirectGridV324「直跳网格」，旧单个「快捷直跳」保留；列数读信封 columns 跟 pin_columns 同步、读不到默认五列；小/中两行大四行。添加：小组件库选「直跳网格」，编辑里多选应用排序。未真机验选后有内容、点按直达。
+- v3.31 逐格选直跳网格（用户 2026-12-22 同意试）：学 sennnen/plain（MIT，只学结构不抄代码）——配置意图逐个声明「应用 1…应用 11」可选 SystemShortcut? 参数不用数组（数组版 v3.24-v3.29 选了不显示），画面用自家列表渲染（主 App 已添加动作图标+名称、顺序/列数跟主 App），按位置对位叠 Button(RunSystemShortcutIntent) 直达、未选格回退 Link 主 App 转跳（不用 plain 的私有 LSApplicationWorkspace/透明背景）。新网格编进已被系统认的 PinWidgetExtension（部署 14、@available iOS 27、元数据生成进同一 appex 并校验 app1/app11），URL 网格/Today/旧单个「快捷直跳」appex 全保留并存；底子是现行恢复的 v3.23，版本号接分支已用过的 3.30 往后取 3.31（build 52），四份 Info.plist+页脚同步。添加：小组件库选「直跳网格」，长按编辑逐格选应用，第 N 格选的要和主 App 第 N 个已添加动作对上。未真机验库里出现、逐格选后有内容、点按直达不闪。
 - v3.23 顶部预览默认五列与小组件同尺寸，列数 3-6 可调并随信封同步 Widget/Today，改后立刻 reload；上下圆角卡片。未真机验。
 - v3.22 顶部已添加框：四列图标网格+名称，添加后下方不再显示、移除后回到下方；下方只显示未添加（绿色+添加）；上方常规不显红减号，长按进编辑显减号点按移除，编辑态长按拖动排序。诊断数字去掉照旧。未真机验。
 - v3.21 UI 精简：状态行整行删（诊断数字全去），只留页脚版本号；编辑页标签/按钮、已安装页头部、弹窗、小组件说明文案精简。功能未动。未真机验。
@@ -70,14 +69,3 @@
 - v3.15 重推：run #47 报 pin-widget/PinWidget.swift:1256 字符串未闭合，核查本地与仓库 pin-widget-build 分支均无此文件（主 App 为 src/main.m，Swift 仅 Shared/WidgetReloader/Widget/DirectWidget/App），出错行「在 Finder 中显示」全仓搜不到，应是认错 run；本次只改 README 重新触发 build-pinwidget，功能代码未动。
 
 - v3.16：转跳再快——冷启动不建窗口/空根视图拿到目标立刻 openURL，窗口推迟到确认非转跳才建；热启动不盖层直接跳；URL 快路解析。跳转动画由系统定（点小组件先放大宿主再切目标、两段；点图标一段），App 改不了，只能靠快+同色底不显眼
-
-- v3.26：修直跳网格选了 App 只显空白占位块+灰条（用户照片实证）——对照 hmatt1/ios-shortcut-launcher-widget 学方法：配置意图只 conform WidgetConfigurationIntent（去双 conformance）、title 改 static let、名称 String(localized: displayRepresentation.title) 取、placeholder/预览示例名渲染、timeline .never、去 promptsForUserConfiguration、视图 .unredacted()、格子橙色圆角图标+名称、新 kind PinWidgetDirectGridV326 清旧位（须删旧直跳网格重新添加再多选）。未真机验
-
-- v3.27：修直跳网格示例10个上桌面（用户照片实证：没添加淘宝京东抖音微信支付宝小红书钉钉文件相机设置却全显示、点了不跳转）——定责 v3.26 placeholder 带示例名+视图 .unredacted() 取消遮罩，系统把 placeholder 当桌面真内容渲染；timeline .never 又不换真 entry，选了也不显示。修：placeholder 不带示例、去 .unredacted()、示例只留 snapshot isPreview 预览、timeline 改30分钟兜底、加 promptsForUserConfiguration 添加时先选、新 kind PinWidgetDirectGridV327 清旧位。桌面无选择显「长按选应用」，有选择只显所选逐格直达。未真机验
-
-- v3.28：修直跳网格编辑页选了抖音桌面仍没图标（用户实证）——逐项 diff hmatt1/ios-shortcut-launcher-widget：①部署目标其主 App+扩展均 27.0，我们扩展二进制 minos14+AppIntents 弱链接、元数据却 deployment27/triple ios27 生成，编辑页能选（元数据被读）但配置传不进 timeline，是真因；②其 AppIntents 强链接，我们弱链接；③其无 promptsForUserConfiguration，我们有；④其 timeline .never，我们 30 分钟；⑤其 placeholder 带示例（靠系统遮罩），我们空 placeholder；⑥其单 Widget @main，我们 WidgetBundle 三款；⑦其意图多 preset/position 参数，我们只有 shortcuts 数组；⑧entitlements 两边都只有 App Group 一致。修：小组件扩展升部署 27 强链接 AppIntents 与元数据一致、去 prompts、timeline .never、新 kind PinWidgetDirectGridV328。URL 网格代码不动（iOS27 照常；16.5 桌面小组件不再加载，负一屏 Today 照旧，主 App 保持 14 可装）。未真机验
-
-- v3.29：v3.28 桌面两直跳仍空白占位、图标网格正常。剩余 diff 主 App 部署 14 vs hmatt1 主 App+扩展均 27。主 App 升部署 27（clang target/actool/MinimumOSVersion），WidgetBundle 三款保留不丢图标网格（单 Widget 会丢可用款，先不走），新 kind PinWidgetDirectGridV329。代价：16.5 整包装不了主 App，Today 代码保留但随包不可装；主力机 27 不受影响。未真机验
-
-## v3.30 build51
-直跳去除（用户令，v3.29 仍不行）：删直跳网格+快捷直跳注册与意图代码（direct/ 整目录删），主 App 与扩展部署恢复 14，16.5 可装，桌面图标网格+负一屏 Today 照旧，只留图标网格。同步/转跳/UI/列数未动。未真机验。
