@@ -20,10 +20,23 @@ fi
 ls -l Payload/PinWidget.app/PinWidget
 # v3.2 恢复 URL 小组件：扩展部署目标回 14，无 App Intents，
 # 不再生成 Metadata.appintents（直跳整段删除）
+# v3.33 直跳网格透明背景：TransparentDirect.m（照 sennnen/plain 方法改写，
+# MIT）编进同一扩展，constructor 里 swizzle CHSWidgetDescriptor 编码、
+# 只对直跳 kind 改背景样式，URL 网格白底不动。先 clang 编 .o 再喂 swiftc 链接。
+xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc -O2 \
+  -fapplication-extension -c widget/TransparentDirect.m \
+  -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/TransparentDirect.o
 xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
-  src/Shared.swift widget/Widget.swift widget/DirectGridWidget.swift -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension \
+  src/Shared.swift widget/Widget.swift widget/DirectGridWidget.swift \
+  Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/TransparentDirect.o \
+  -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension \
   -Xlinker -weak_framework -Xlinker AppIntents -framework WidgetKit -framework SwiftUI
+rm Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/TransparentDirect.o
+# 透明钩子别被链接器当无用代码剥掉：类名/kind 字符串必须在扩展二进制里
+strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q CHSWidgetDescriptor
+strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q _preferredBackgroundStyle
+echo "transparent hook embedded in widget extension"
 
 # v3.3 老式 Today 小组件（PIN 同款）：负一屏活视图，点按 extensionContext
 # 直接 openURL 跳别的 App 不回主 App；iOS 18+ 系统已移除老式 Today，

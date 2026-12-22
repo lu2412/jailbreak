@@ -24,6 +24,11 @@ import WidgetKit
 // max(已添加动作数, 最高已选序号)，超出列表的已选格渲染通用格
 // （灰底闪电+「应用N」）点按直达，未选的超出格留空位保位置对齐；
 // 已选格右上角加绿色小圆点标记，与走转跳的格子分开。
+// v3.33 透明背景（用户令参考 plain）：TransparentDirect.m 在扩展进程
+// swizzle CHSWidgetDescriptor 编码、只把本网格的背景样式改透明，
+// 本视图 containerBackground 改 Color.clear 配合；URL 网格白底不动。
+// 字色按 showsWidgetContainerBackground 切：无背景（透明生效）时白字
+// 加黑阴影压壁纸，有背景（回退/透明着色样式的玻璃层）时走主色。
 
 @available(iOS 27.0, *)
 struct DirectGridConfigurationIntent: WidgetConfigurationIntent {
@@ -109,6 +114,7 @@ private func directGridColor(hex: String) -> Color {
 
 @available(iOS 27.0, *)
 struct DirectGridCellView: View {
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
     let action: PinAction
     let iconSize: CGFloat
     var bound: Bool = false
@@ -142,6 +148,9 @@ struct DirectGridCellView: View {
             }
             Text(action.name)
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundColor(showsBackground ? .primary : .white)
+                .shadow(color: showsBackground ? .clear
+                        : .black.opacity(0.45), radius: 1)
                 .lineLimit(1)
         }
         .frame(height: iconSize + 22)
@@ -153,6 +162,7 @@ struct DirectGridCellView: View {
 // 只能通用格占位，点按仍走 RunSystemShortcutIntent 直达。
 @available(iOS 27.0, *)
 struct DirectGridGenericCellView: View {
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
     let index: Int
     let iconSize: CGFloat
 
@@ -175,6 +185,9 @@ struct DirectGridGenericCellView: View {
             }
             Text("应用\(index + 1)")
                 .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundColor(showsBackground ? .primary : .white)
+                .shadow(color: showsBackground ? .clear
+                        : .black.opacity(0.45), radius: 1)
                 .lineLimit(1)
         }
         .frame(height: iconSize + 22)
@@ -185,6 +198,7 @@ struct DirectGridGenericCellView: View {
 @available(iOS 27.0, *)
 struct DirectGridWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
     let entry: DirectGridEntry
 
     private var columns: Int {
@@ -260,6 +274,9 @@ struct DirectGridWidgetView: View {
                         Text("先在主 App 添加动作")
                             .font(.system(size: 11, weight: .bold,
                                           design: .rounded))
+                            .foregroundColor(showsBackground ? .primary : .white)
+                            .shadow(color: showsBackground ? .clear
+                                    : .black.opacity(0.45), radius: 1)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -291,8 +308,8 @@ struct DirectGridWidgetView: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 8)
         .unredacted()
-        return AnyView(content.containerBackground(Color(.systemBackground),
-                                                   for: .widget))
+        // 照 plain：容器背景清掉，系统那层靠 TransparentDirect.m 改样式去掉
+        return AnyView(content.containerBackground(Color.clear, for: .widget))
     }
 }
 
