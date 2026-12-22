@@ -96,6 +96,10 @@ struct CalendarWidgetView: View {
                 monthGrid
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            // 自绘完整边框：透明背景下系统玻璃边左右会缺失（v3.38 真机照片），
+            // 内缩半个线宽描一圈圆角，上下左右齐全。
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(ink.opacity(0.35), lineWidth: 1))
         }
         .foregroundStyle(ink)
         .fontDesign(design)
@@ -116,6 +120,7 @@ struct CalendarWidgetView: View {
             Text(lunarText)
                 .font(.system(size: big ? 15 : 13, weight: .medium)).opacity(0.85)
                 .lineLimit(1).minimumScaleFactor(0.7)
+            secondsText(size: big ? 20 : 16)
             Spacer(minLength: 0)
             if let next = Holidays.next(from: entry.date) {
                 if next.days == 0 {
@@ -135,6 +140,16 @@ struct CalendarWidgetView: View {
             Spacer(minLength: 0)
         }
         .frame(width: width, alignment: .leading)
+    }
+
+    /// 带秒时间：从午夜起算的计时文本读作 HH:MM:SS，系统每秒自走，不耗 timeline。
+    /// 不给 fixedSize，widget 量不了活文本（启动器同法实证）。
+    private func secondsText(size: CGFloat) -> some View {
+        let start = Calendar.current.startOfDay(for: entry.date)
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        return Text(timerInterval: start...end, countsDown: false, showsHours: true)
+            .font(.system(size: size, weight: weight)).monospacedDigit().tracking(-size * 0.02)
+            .lineLimit(1)
     }
 
     private var gregorianText: String {

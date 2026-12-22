@@ -137,5 +137,5 @@ struct LauncherWidget: Widget {
 
 @main
 struct PlainWidgets: WidgetBundle {
-    var body: some Widget { LauncherWidget(); CalendarWidget() }
+    var body: some Widget { CalendarWidget() } // v3.39 用户令去掉启动器小组件，只留日历
 }
