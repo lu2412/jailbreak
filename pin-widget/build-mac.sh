@@ -20,18 +20,29 @@ fi
 ls -l Payload/PinWidget.app/PinWidget
 # v3.2 恢复 URL 小组件：扩展部署目标回 14，无 App Intents，
 # 不再生成 Metadata.appintents（直跳整段删除）
+# v3.34 修直跳配置绑不上（v3.33 真机实证：透明生效、7 格无一绿点、
+# 点按仍跳主 App，即 configuration 的 app1…app11 运行时全 nil）。
+# 根因判断：元数据按 iOS 27 收割生成，但 appex 二进制部署 14 +
+# AppIntents 弱链接 + 默认 Swift 6 语言模式，与 plain（整工程部署 27、
+# Xcode 同源生成元数据、强链接、SWIFT_VERSION 5.0）三处不一致，
+# 系统读元数据认配置界面能选，运行时参数却送不进格子。
+# 修法照 plain 对齐：本 appex 整体部署升 27、AppIntents 强链接、
+# -swift-version 5，元数据与二进制同源。代价：iOS 16.5 测试机桌面
+# URL 网格随 appex 一起没了（Today 独立扩展与主 App 部署 14 不受影响）；
+# 只升直跳部分做不到——单 appex 单部署目标，拆文件单独编模块接口
+# 目标不一致编不过，拆 appex 又重蹈单独 appex 不进小组件库的覆辙。
 # v3.33 直跳网格透明背景：TransparentDirect.m（照 sennnen/plain 方法改写，
 # MIT）编进同一扩展，constructor 里 swizzle CHSWidgetDescriptor 编码、
 # 只对直跳 kind 改背景样式，URL 网格白底不动。先 clang 编 .o 再喂 swiftc 链接。
-xcrun -sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot $SDK -fobjc-arc -O2 \
+xcrun -sdk iphoneos clang -target arm64-apple-ios27.0 -isysroot $SDK -fobjc-arc -O2 \
   -fapplication-extension -c widget/TransparentDirect.m \
   -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/TransparentDirect.o
-xcrun -sdk iphoneos swiftc -target arm64-apple-ios14.0 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
+xcrun -sdk iphoneos swiftc -target arm64-apple-ios27.0 -swift-version 5 -sdk $SDK -O -wmo -parse-as-library -application-extension -module-name PinWidgetExtension \
   -Xlinker -e -Xlinker _NSExtensionMain \
   src/Shared.swift widget/Widget.swift widget/DirectGridWidget.swift \
   Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/TransparentDirect.o \
   -o Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension \
-  -Xlinker -weak_framework -Xlinker AppIntents -framework WidgetKit -framework SwiftUI
+  -framework AppIntents -framework WidgetKit -framework SwiftUI
 rm Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/TransparentDirect.o
 # 透明钩子别被链接器当无用代码剥掉：类名/kind 字符串必须在扩展二进制里
 strings Payload/PinWidget.app/PlugIns/PinWidgetExtension.appex/PinWidgetExtension | grep -q CHSWidgetDescriptor
