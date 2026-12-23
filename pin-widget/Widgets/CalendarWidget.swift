@@ -96,10 +96,6 @@ struct CalendarWidgetView: View {
                 monthGrid
             }
             .frame(width: geo.size.width, height: geo.size.height)
-            // 自绘完整边框：透明背景下系统玻璃边左右会缺失（v3.38 真机照片），
-            // 内缩半个线宽描一圈圆角，上下左右齐全。
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(ink.opacity(0.35), lineWidth: 1))
         }
         .foregroundStyle(ink)
         .fontDesign(design)
