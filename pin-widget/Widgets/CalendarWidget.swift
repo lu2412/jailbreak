@@ -91,7 +91,7 @@ struct CalendarWidgetView: View {
     var body: some View {
         GeometryReader { geo in
             HStack(alignment: .top, spacing: 14) {
-                left(width: geo.size.width * 0.40)
+                left(width: geo.size.width * 0.48)
                 Divider().overlay(ink.opacity(0.4))
                 monthGrid
             }
@@ -108,29 +108,49 @@ struct CalendarWidgetView: View {
 
     // MARK: 左侧：日期、农历、节假日倒计时
 
+    /// 方案一简约风（v3.41，用户设计图）：大号日期＋周几胶囊 / 农历与带秒时间同行 /
+    /// 细横线 / 日历图标＋距离节日＋大号天数。
     private func left(width: CGFloat) -> some View {
         let big = family != .systemMedium
-        return VStack(alignment: .leading, spacing: big ? 6 : 3) {
-            Text(gregorianText)
-                .font(.system(size: big ? 19 : 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-            Text(lunarText)
-                .font(.system(size: big ? 15 : 13, weight: .medium)).opacity(0.85)
-                .lineLimit(1).minimumScaleFactor(0.7)
-            secondsText(size: big ? 18 : 14).opacity(0.75)
+        return VStack(alignment: .leading, spacing: big ? 8 : 5) {
+            HStack(alignment: .center, spacing: big ? 8 : 6) {
+                Text(dateText)
+                    .font(.system(size: big ? 30 : 23, weight: .bold))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                Text(weekdayText)
+                    .font(.system(size: big ? 14 : 12, weight: .semibold))
+                    .padding(.horizontal, big ? 10 : 8).padding(.vertical, 3)
+                    .background(Capsule().fill(ink.opacity(0.22)))
+                    .lineLimit(1).fixedSize()
+            }
+            HStack(alignment: .firstTextBaseline, spacing: big ? 10 : 8) {
+                Text(lunarText)
+                    .font(.system(size: big ? 16 : 13, weight: .medium)).opacity(0.9)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                secondsText(size: big ? 16 : 13).opacity(0.85)
+            }
+            Rectangle().fill(ink.opacity(0.35)).frame(height: 0.5)
+                .padding(.vertical, big ? 2 : 1)
             if let next = Holidays.next(from: entry.date) {
-                if next.days == 0 {
-                    Text("今天是\(next.names)")
-                        .font(.system(size: big ? 22 : 17, weight: weight)).lineLimit(2).minimumScaleFactor(0.7)
-                        .padding(.top, big ? 8 : 6)
-                } else {
-                    Text("距\(next.names)")
-                        .font(.system(size: big ? 16 : 13, weight: .medium)).opacity(0.85)
-                        .padding(.top, big ? 8 : 6)
-                        .lineLimit(1).minimumScaleFactor(0.7)
-                    HStack(alignment: .bottom, spacing: 2) {
+                HStack(alignment: .bottom, spacing: big ? 6 : 4) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: big ? 19 : 15, weight: .medium))
+                        .padding(.bottom, big ? 5 : 4)
+                    if next.days == 0 {
+                        Text("今天是\(next.names)")
+                            .font(.system(size: big ? 20 : 16, weight: weight))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .padding(.bottom, big ? 3 : 2)
+                    } else {
+                        Text("距离\(next.names)")
+                            .font(.system(size: big ? 17 : 14, weight: .medium)).opacity(0.9)
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                            .padding(.bottom, big ? 6 : 4)
                         Text("\(next.days)")
-                            .font(.system(size: big ? 44 : 30, weight: weight)).monospacedDigit()
-                        Text("天").font(.system(size: big ? 17 : 14, weight: .medium))
+                            .font(.system(size: big ? 38 : 29, weight: .bold)).monospacedDigit()
+                            .layoutPriority(1)
+                        Text("天").font(.system(size: big ? 16 : 13, weight: .medium))
+                            .padding(.bottom, big ? 5 : 3)
                     }
                 }
             }
@@ -152,10 +172,14 @@ struct CalendarWidgetView: View {
             .lineLimit(1)
     }
 
-    private var gregorianText: String {
-        let c = Calendar.current.dateComponents([.month, .day, .weekday], from: entry.date)
-        let weekday = ["日", "一", "二", "三", "四", "五", "六"][(c.weekday ?? 1) - 1]
-        return "\(c.month ?? 1)月\(c.day ?? 1)日 · 星期\(weekday)"
+    private var dateText: String {
+        let c = Calendar.current.dateComponents([.month, .day], from: entry.date)
+        return "\(c.month ?? 1)月\(c.day ?? 1)日"
+    }
+
+    private var weekdayText: String {
+        let weekday = Calendar.current.component(.weekday, from: entry.date)
+        return "周" + ["日", "一", "二", "三", "四", "五", "六"][weekday - 1]
     }
 
     private var lunarText: String {
