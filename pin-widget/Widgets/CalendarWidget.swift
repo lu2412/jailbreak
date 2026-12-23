@@ -92,7 +92,7 @@ struct CalendarWidgetView: View {
         GeometryReader { geo in
             HStack(alignment: .top, spacing: 14) {
                 left(width: geo.size.width * 0.40)
-                Divider().overlay(ink.opacity(0.25))
+                Divider().overlay(ink.opacity(0.4))
                 monthGrid
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -116,26 +116,29 @@ struct CalendarWidgetView: View {
             Text(lunarText)
                 .font(.system(size: big ? 15 : 13, weight: .medium)).opacity(0.85)
                 .lineLimit(1).minimumScaleFactor(0.7)
-            secondsText(size: big ? 20 : 16)
-            Spacer(minLength: 0)
+            secondsText(size: big ? 18 : 14).opacity(0.75)
             if let next = Holidays.next(from: entry.date) {
                 if next.days == 0 {
                     Text("今天是\(next.names)")
                         .font(.system(size: big ? 22 : 17, weight: weight)).lineLimit(2).minimumScaleFactor(0.7)
+                        .padding(.top, big ? 8 : 6)
                 } else {
                     Text("距\(next.names)")
                         .font(.system(size: big ? 16 : 13, weight: .medium)).opacity(0.85)
+                        .padding(.top, big ? 8 : 6)
                         .lineLimit(1).minimumScaleFactor(0.7)
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    HStack(alignment: .bottom, spacing: 2) {
                         Text("\(next.days)")
                             .font(.system(size: big ? 44 : 30, weight: weight)).monospacedDigit()
                         Text("天").font(.system(size: big ? 17 : 14, weight: .medium))
                     }
                 }
             }
-            Spacer(minLength: 0)
         }
-        .frame(width: width, alignment: .leading)
+        // 中尺寸左边顶部与右边星期行拉齐（星期字在格内居中，左边下移少许对齐字顶）；
+        // 大尺寸左边内容明显短于日历，整体垂直居中，避免上下两组被拉开。
+        .padding(.top, big ? 0 : 4)
+        .frame(width: width, maxHeight: .infinity, alignment: big ? .leading : .topLeading)
     }
 
     /// 带秒时间：从午夜起算的计时文本读作 HH:MM:SS，系统每秒自走，不耗 timeline。
